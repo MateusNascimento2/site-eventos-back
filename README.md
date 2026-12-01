@@ -115,7 +115,7 @@ Todas as rotas de `/admin` exigem token de um usuário com o claim `admin: true`
 | DELETE | `/admin/events/:id`             | Remove qualquer evento, com convidados e presentes      | 204     |
 | GET    | `/admin/audit-logs`             | Últimas 100 ações de administrador                      | 200     |
 
-As listagens trazem até 500 itens e saem sem cache. O administrador não pode desativar a própria conta (`400`). Organizador ou evento inexistente devolve `404`. Cada ação gera um registro na coleção `auditLogs` com a ação, o administrador (uid e e-mail), o alvo e a data. O organizador desativado aparece com `"disabled": true` e não consegue mais usar a API, porque o token passa a ser checado contra o Firebase Auth a cada requisição.
+As listagens trazem até 500 itens e saem sem cache. O administrador não pode desativar a própria conta (`400`). Organizador ou evento inexistente devolve `404`. Cada ação gera um registro na coleção `auditLogs` com a ação, o administrador (uid e e-mail), o alvo e a data. O organizador desativado aparece com `"disabled": true` e não consegue mais usar a API, porque o token passa a ser checado contra o Firebase Auth a cada requisição. Os convites dos eventos dele também saem do ar: `GET /invites/:slug`, `GET /invites/:slug/gifts` e `POST /invites/:slug/rsvp` devolvem `404 Convite não encontrado` até o admin reativar o organizador. Os eventos e convidados continuam guardados.
 
 ### Eventos (protegidas)
 
@@ -372,6 +372,14 @@ E-mail e telefone são dados pessoais (LGPD). Eles não voltam na resposta da ro
 
 Erros: `400` para dados inválidos, `409` para e-mail repetido, e `404 Convite não encontrado` se o link não existe, foi trocado ou foi desativado.
 
+### Teste das rotas
+
+`npm run test:rotas` chama a API de verdade (local ou Vercel) e apaga o que criou. Configure no `.env`: `API_URL`, `FIREBASE_API_KEY`, `TESTE_EMAIL` e `TESTE_SENHA`. Os blocos opcionais são pulados quando faltam as variáveis: `TESTE_EMAIL_2` e `TESTE_SENHA_2` (outro organizador, para o isolamento entre contas) e `TESTE_EMAIL_ADMIN` e `TESTE_SENHA_ADMIN` (usuário com o claim `admin`, para as rotas `/admin`). Em vez de e-mail e senha dá para informar `TOKEN`, `TOKEN_2` e `TOKEN_ADMIN`. O bloco do admin desativa e reativa o organizador 2, o que derruba as sessões abertas dele; faça login de novo depois.
+
+### Integração contínua
+
+O GitHub Actions (`.github/workflows/ci.yml`) roda a cada push na `main` e em todo pull request: `npm ci`, `npm run lint`, `npm run format:check` e `npm test`. Para a verificação de formatação passar, rode `npm run format` antes do commit. O `.gitattributes` mantém os arquivos com final de linha LF, inclusive no Windows.
+
 ### Proteções da API
 
 - Corpo da requisição de até 16 KB. Acima disso a resposta é `413 Corpo da requisição grande demais`.
@@ -411,4 +419,4 @@ Regra de dependência: `presentation` e `infrastructure` dependem de `applicatio
 - Todo caso de uso novo recebe seus repositórios pelo construtor e é ligado em `src/main/container.js`.
 - Rota nova ou alterada também entra na documentação OpenAPI.
 - Contratos de repositório lançam erro nos métodos não implementados; a implementação sobrescreve todos.
-- Antes do commit: `npm run lint` e `npm test`.
+- Antes do commit: `npm run lint`, `npm run format` e `npm test`; o CI roda os mesmos passos.

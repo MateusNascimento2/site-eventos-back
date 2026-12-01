@@ -662,7 +662,7 @@ const paths = {
       tag: 'Admin',
       resumo: 'Desativa um organizador',
       descricao:
-        'Bloqueia o login e revoga os tokens. Não é possível desativar a própria conta. Gera registro de auditoria.',
+        'Bloqueia o login, revoga os tokens e tira do ar os convites dos eventos dele. Não é possível desativar a própria conta. Gera registro de auditoria.',
       parametros: [parametro('OrganizerId')],
       ok: { 200: json('Organizador desativado', ref('Organizer')) },
       erros: [400, 403, 404],

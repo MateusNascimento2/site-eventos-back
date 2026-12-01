@@ -100,9 +100,9 @@ function buildContainer({
   });
 
   const publicInviteController = new PublicInviteController({
-    getPublicInvite: new GetPublicInvite({ eventRepository }),
-    getPublicGifts: new GetPublicGifts({ eventRepository, giftRepository }),
-    createRsvp: new CreateRsvp({ eventRepository, guestRepository }),
+    getPublicInvite: new GetPublicInvite({ eventRepository, organizerRepository }),
+    getPublicGifts: new GetPublicGifts({ eventRepository, giftRepository, organizerRepository }),
+    createRsvp: new CreateRsvp({ eventRepository, guestRepository, organizerRepository }),
   });
 
   const guestController = new GuestController({

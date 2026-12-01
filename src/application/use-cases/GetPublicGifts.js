@@ -2,13 +2,18 @@ const { gerarPayloadPix } = require('../../domain/pix');
 const { findInviteEvent } = require('./findInviteEvent');
 
 class GetPublicGifts {
-  constructor({ eventRepository, giftRepository }) {
+  constructor({ eventRepository, giftRepository, organizerRepository }) {
     this.eventRepository = eventRepository;
+    this.organizerRepository = organizerRepository;
     this.giftRepository = giftRepository;
   }
 
   async execute({ slug }) {
-    const event = await findInviteEvent({ eventRepository: this.eventRepository, slug });
+    const event = await findInviteEvent({
+      eventRepository: this.eventRepository,
+      organizerRepository: this.organizerRepository,
+      slug,
+    });
     const gifts = await this.giftRepository.listByEvent(event.id);
 
     return {

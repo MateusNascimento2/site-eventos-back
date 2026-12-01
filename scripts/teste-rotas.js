@@ -20,6 +20,10 @@ async function obterToken({ token, email, senha }) {
   return dados.idToken;
 }
 
+function uidDoToken(token) {
+  return JSON.parse(Buffer.from(token.split('.')[1], 'base64url').toString()).user_id;
+}
+
 async function chamar(metodo, caminho, { token, corpo } = {}) {
   const resposta = await fetch(API_URL + caminho, {
     method: metodo,
@@ -52,6 +56,12 @@ async function executar() {
     senha: process.env.TESTE_SENHA_2,
   });
 
+  const tokenAdmin = await obterToken({
+    token: process.env.TOKEN_ADMIN,
+    email: process.env.TESTE_EMAIL_ADMIN,
+    senha: process.env.TESTE_SENHA_ADMIN,
+  });
+
   console.log(`Testando ${API_URL}\n`);
   const resultados = [];
   const verificar = (descricao, ok) => {
@@ -60,6 +70,8 @@ async function executar() {
   };
 
   let id = null;
+  let idExtra = null;
+  let uidDesativado = null;
   try {
     const semToken = await chamar('GET', '/events');
     verificar('GET /events sem token devolve 401', semToken.status === 401);
@@ -425,13 +437,168 @@ async function executar() {
     });
     verificar('RSVP com o convite desativado devolve 404', rsvpAposDesativar.status === 404);
 
+    if (tokenAdmin) {
+      const comum = await chamar('GET', '/admin/summary', { token });
+      const anonimo = await chamar('GET', '/admin/summary');
+      verificar(
+        'GET /admin/summary devolve 401 sem token e 403 para usuário comum',
+        anonimo.status === 401 && comum.status === 403,
+      );
+
+      const resumo = await chamar('GET', '/admin/summary', { token: tokenAdmin });
+      verificar(
+        'GET /admin/summary devolve os totais (200)',
+        resumo.status === 200 &&
+          ['organizers', 'events', 'activeInvites', 'pixEnabled'].every(
+            (campo) => typeof resumo.corpo?.[campo] === 'number',
+          ),
+      );
+
+      const organizadores = await chamar('GET', '/admin/organizers', { token: tokenAdmin });
+      verificar(
+        'GET /admin/organizers lista os organizadores (200)',
+        organizadores.status === 200 &&
+          Array.isArray(organizadores.corpo) &&
+          organizadores.corpo.some((item) => item.id === eu.corpo?.id),
+      );
+
+      const eventosAdmin = await chamar('GET', '/admin/events', { token: tokenAdmin });
+      verificar(
+        'GET /admin/events lista os eventos de todos (200)',
+        eventosAdmin.status === 200 &&
+          Array.isArray(eventosAdmin.corpo) &&
+          eventosAdmin.corpo.some((item) => item.id === id),
+      );
+
+      const proprio = await chamar('POST', `/admin/organizers/${uidDoToken(tokenAdmin)}/disable`, {
+        token: tokenAdmin,
+      });
+      verificar('o admin não consegue desativar a própria conta (400)', proprio.status === 400);
+
+      const inexistenteAdmin = await chamar('POST', '/admin/organizers/nao-existe-xyz/disable', {
+        token: tokenAdmin,
+      });
+      verificar('desativar organizador inexistente devolve 404', inexistenteAdmin.status === 404);
+
+      const conviteAdmin = await chamar('POST', `/events/${id}/invite`, { token });
+      const desativadoPeloAdmin = await chamar('DELETE', `/admin/events/${id}/invite`, {
+        token: tokenAdmin,
+      });
+      const publicoDepois = await chamar('GET', `/invites/${conviteAdmin.corpo?.slug}`);
+      verificar(
+        'DELETE /admin/events/:id/invite desativa o convite (204) e o link devolve 404',
+        desativadoPeloAdmin.status === 204 && publicoDepois.status === 404,
+      );
+
+      const extra = await chamar('POST', '/events', {
+        token,
+        corpo: { title: 'Evento para o admin remover', date: '2026-12-01', location: 'Rio' },
+      });
+      idExtra = extra.corpo?.id || null;
+      const removidoPeloAdmin = await chamar('DELETE', `/admin/events/${idExtra}`, {
+        token: tokenAdmin,
+      });
+      if (removidoPeloAdmin.status === 204) idExtra = null;
+      const donoVe = await chamar('GET', `/events/${extra.corpo?.id}`, { token });
+      verificar(
+        'DELETE /admin/events/:id remove o evento (204) e o dono recebe 404',
+        removidoPeloAdmin.status === 204 && donoVe.status === 404,
+      );
+
+      const eventoInexistenteAdmin = await chamar('DELETE', '/admin/events/nao-existe-xyz', {
+        token: tokenAdmin,
+      });
+      verificar(
+        'remover evento inexistente pelo admin devolve 404',
+        eventoInexistenteAdmin.status === 404,
+      );
+
+      const logs = await chamar('GET', '/admin/audit-logs', { token: tokenAdmin });
+      verificar(
+        'GET /admin/audit-logs registra as ações do admin (200)',
+        logs.status === 200 &&
+          logs.corpo?.some((item) => item.action === 'invite.disable' && item.targetId === id) &&
+          logs.corpo?.some(
+            (item) => item.action === 'event.delete' && item.targetId === extra.corpo?.id,
+          ),
+      );
+    } else {
+      console.log(
+        'PULADO - teste das rotas /admin (defina TOKEN_ADMIN ou TESTE_EMAIL_ADMIN/SENHA_ADMIN)',
+      );
+    }
+
     const removido = await chamar('DELETE', `/events/${id}`, { token });
     verificar('DELETE /events/:id devolve 204', removido.status === 204);
     if (removido.status === 204) id = null;
 
     const depois = await chamar('GET', `/events/${criado.corpo?.id}`, { token });
     verificar('evento removido devolve 404', depois.status === 404);
+
+    if (tokenAdmin && token2) {
+      uidDesativado = uidDoToken(token2);
+      await chamar('POST', '/organizers', { token: token2, corpo: { name: 'Teste Rotas 2' } });
+      const eventoDoSegundo = await chamar('POST', '/events', {
+        token: token2,
+        corpo: { title: 'Evento do organizador desativado', date: '2026-12-01', location: 'Rio' },
+      });
+      idExtra = eventoDoSegundo.corpo?.id || null;
+      const conviteDoSegundo = await chamar('POST', `/events/${idExtra}/invite`, { token: token2 });
+      const slugDoSegundo = conviteDoSegundo.corpo?.slug;
+      const antes = await chamar('GET', `/invites/${slugDoSegundo}`);
+
+      const desativado = await chamar('POST', `/admin/organizers/${uidDesativado}/disable`, {
+        token: tokenAdmin,
+      });
+      const bloqueado = await chamar('GET', '/events', { token: token2 });
+      const conviteFora = await chamar('GET', `/invites/${slugDoSegundo}`);
+      const rsvpFora = await chamar('POST', `/invites/${slugDoSegundo}/rsvp`, {
+        corpo: {
+          name: 'Fora do ar',
+          email: 'fora@teste.com',
+          phone: '21999998888',
+          confirmed: true,
+        },
+      });
+      verificar(
+        'organizador desativado perde o login (401) e os convites dele devolvem 404',
+        antes.status === 200 &&
+          desativado.status === 200 &&
+          desativado.corpo?.disabled === true &&
+          bloqueado.status === 401 &&
+          conviteFora.status === 404 &&
+          rsvpFora.status === 404,
+      );
+
+      const reativado = await chamar('POST', `/admin/organizers/${uidDesativado}/enable`, {
+        token: tokenAdmin,
+      });
+      uidDesativado = null;
+      const conviteVolta = await chamar('GET', `/invites/${slugDoSegundo}`);
+      verificar(
+        'organizador reativado volta (200) e o convite volta ao ar',
+        reativado.status === 200 &&
+          reativado.corpo?.disabled === false &&
+          conviteVolta.status === 200,
+      );
+
+      const removidoDoSegundo = await chamar('DELETE', `/admin/events/${idExtra}`, {
+        token: tokenAdmin,
+      });
+      if (removidoDoSegundo.status === 204) idExtra = null;
+    } else if (tokenAdmin) {
+      console.log(
+        'PULADO - desativar e reativar organizador (precisa também de TOKEN_2 ou TESTE_EMAIL_2/SENHA_2)',
+      );
+    }
   } finally {
+    if (uidDesativado) {
+      await chamar('POST', `/admin/organizers/${uidDesativado}/enable`, { token: tokenAdmin });
+      console.log('\nOrganizador reativado.');
+    }
+    if (idExtra) {
+      await chamar('DELETE', `/admin/events/${idExtra}`, { token: tokenAdmin });
+    }
     if (id) {
       await chamar('DELETE', `/events/${id}`, { token });
       console.log('\nEvento temporário removido.');

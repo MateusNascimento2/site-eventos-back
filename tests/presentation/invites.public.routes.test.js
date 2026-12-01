@@ -2,6 +2,7 @@ const request = require('supertest');
 const { createApp } = require('../../src/main/app');
 const { buildContainer } = require('../../src/main/container');
 const { InMemoryEventRepository } = require('../helpers/InMemoryEventRepository');
+const { InMemoryOrganizerRepository } = require('../helpers/InMemoryOrganizerRepository');
 
 const usuarios = {
   'token-a': { uid: 'uid-a', email: 'a@teste.com' },
@@ -25,7 +26,11 @@ async function criarApp() {
   const eventRepository = new InMemoryEventRepository();
   const app = createApp({
     checkDatabase: async () => {},
-    container: buildContainer({ eventRepository, verifyToken }),
+    container: buildContainer({
+      eventRepository,
+      organizerRepository: new InMemoryOrganizerRepository(),
+      verifyToken,
+    }),
   });
   await comToken(request(app).post('/events')).send(evento);
   const convite = await comToken(request(app).post('/events/evento-1/invite'));

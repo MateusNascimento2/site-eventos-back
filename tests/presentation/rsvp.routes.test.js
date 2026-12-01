@@ -2,6 +2,7 @@ const request = require('supertest');
 const { createApp } = require('../../src/main/app');
 const { buildContainer } = require('../../src/main/container');
 const { InMemoryEventRepository } = require('../helpers/InMemoryEventRepository');
+const { InMemoryOrganizerRepository } = require('../helpers/InMemoryOrganizerRepository');
 const { InMemoryGuestRepository } = require('../helpers/InMemoryGuestRepository');
 
 const verifyToken = async (token) => {
@@ -19,6 +20,7 @@ async function criarApp() {
     container: buildContainer({
       eventRepository: new InMemoryEventRepository(),
       guestRepository,
+      organizerRepository: new InMemoryOrganizerRepository(),
       verifyToken,
     }),
   });
