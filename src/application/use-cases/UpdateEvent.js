@@ -1,7 +1,16 @@
 const { Event } = require('../../domain/entities/Event');
 const { ValidationError } = require('../../domain/errors');
 
-const CAMPOS_EDITAVEIS = ['title', 'date', 'location', 'description', 'layout'];
+const CAMPOS_EDITAVEIS = [
+  'title',
+  'date',
+  'location',
+  'kind',
+  'time',
+  'address',
+  'description',
+  'layout',
+];
 
 class UpdateEvent {
   constructor({ eventRepository, getEvent }) {

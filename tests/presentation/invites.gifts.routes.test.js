@@ -58,7 +58,14 @@ describe('GET /invites/:slug/gifts (pública)', () => {
     const res = await request(app).get(`/invites/${slug}/gifts`);
 
     expect(res.body.gifts).toEqual([
-      { id: expect.any(String), name: 'Jogo de panelas', description: 'Inox' },
+      {
+        id: expect.any(String),
+        name: 'Jogo de panelas',
+        description: 'Inox',
+        emoji: '🎁',
+        price: 0,
+        note: null,
+      },
     ]);
   });
 

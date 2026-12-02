@@ -1,56 +1,20 @@
+const { criarApp: criarBase, cadastrar, listar, comToken } = require('../helpers/guestApp');
 const request = require('supertest');
-const { createApp } = require('../../src/main/app');
-const { buildContainer } = require('../../src/main/container');
-const { InMemoryEventRepository } = require('../helpers/InMemoryEventRepository');
-const { InMemoryOrganizerRepository } = require('../helpers/InMemoryOrganizerRepository');
-const { InMemoryGuestRepository } = require('../helpers/InMemoryGuestRepository');
-
-const usuarios = {
-  'token-a': { uid: 'uid-a', email: 'a@teste.com' },
-  'token-b': { uid: 'uid-b', email: 'b@teste.com' },
-};
-
-const verifyToken = async (token) => {
-  if (!usuarios[token]) throw new Error('token ruim');
-  return usuarios[token];
-};
-
-const comToken = (req, token = 'token-a') => req.set('Authorization', `Bearer ${token}`);
 
 const convidados = [
-  ['Ana Souza', 'ana@teste.com', true],
-  ['José Álvares', 'jose@teste.com', true],
-  ['Bruno Lima', 'bruno@outro.com', false],
-  ['Carla Dias', 'carla@teste.com', true],
-  ['Anselmo Reis', 'anselmo@teste.com', false],
+  { name: 'Ana Souza', phone: '21987654321', status: 'confirmado' },
+  { name: 'José Álvares', phone: '11955554444', status: 'confirmado' },
+  { name: 'Bruno Lima', phone: '21933332222', status: 'recusado' },
+  { name: 'Carla Dias', status: 'confirmado' },
+  { name: 'Anselmo Reis', status: 'recusado' },
 ];
 
 async function criarApp() {
-  const app = createApp({
-    checkDatabase: async () => {},
-    container: buildContainer({
-      eventRepository: new InMemoryEventRepository(),
-      guestRepository: new InMemoryGuestRepository(),
-      organizerRepository: new InMemoryOrganizerRepository(),
-      verifyToken,
-    }),
-  });
-  await comToken(request(app).post('/events')).send({
-    title: 'Casamento',
-    date: '2026-12-01',
-    location: 'Rio de Janeiro',
-  });
-  const convite = await comToken(request(app).post('/events/evento-1/invite'));
-  for (const [name, email, confirmed] of convidados) {
-    await request(app)
-      .post(`/invites/${convite.body.slug}/rsvp`)
-      .send({ name, email, phone: '21987654321', confirmed });
-  }
+  const { app } = await criarBase();
+  for (const convidado of convidados) await cadastrar(app, convidado);
   return app;
 }
 
-const listar = (app, query = '', token = 'token-a') =>
-  comToken(request(app).get(`/events/evento-1/guests${query}`), token);
 const nomes = (res) => res.body.map((g) => g.name);
 
 describe('GET /events/:id/guests com busca e paginação', () => {
@@ -66,12 +30,12 @@ describe('GET /events/:id/guests com busca e paginação', () => {
     expect(res.headers['x-total-pages']).toBe('1');
   });
 
-  it('busca por nome ou e-mail sem diferenciar maiúsculas e acentos', async () => {
+  it('busca por nome ou telefone sem diferenciar maiúsculas e acentos', async () => {
     const app = await criarApp();
 
     expect(nomes(await listar(app, '?search=JOSE'))).toEqual(['José Álvares']);
     expect(nomes(await listar(app, '?search=%C3%A1lvares'))).toEqual(['José Álvares']);
-    expect(nomes(await listar(app, '?search=outro.com'))).toEqual(['Bruno Lima']);
+    expect(nomes(await listar(app, '?search=(21)%2093333'))).toEqual(['Bruno Lima']);
     expect(nomes(await listar(app, '?search=an'))).toEqual(['Ana Souza', 'Anselmo Reis']);
     expect(nomes(await listar(app, '?search=%20%20'))).toHaveLength(5);
     const nada = await listar(app, '?search=xyz');
@@ -80,10 +44,10 @@ describe('GET /events/:id/guests com busca e paginação', () => {
     expect(nada.headers['x-total-pages']).toBe('1');
   });
 
-  it('combina busca com o filtro de confirmados', async () => {
+  it('combina busca com o filtro de status', async () => {
     const app = await criarApp();
 
-    const res = await listar(app, '?search=an&confirmed=false');
+    const res = await listar(app, '?search=an&status=recusado');
 
     expect(nomes(res)).toEqual(['Anselmo Reis']);
     expect(res.headers['x-total-count']).toBe('1');
@@ -111,7 +75,7 @@ describe('GET /events/:id/guests com busca e paginação', () => {
   it('o total e as páginas valem para o resultado filtrado', async () => {
     const app = await criarApp();
 
-    const res = await listar(app, '?confirmed=true&limit=2');
+    const res = await listar(app, '?status=confirmado&limit=2');
 
     expect(res.body).toHaveLength(2);
     expect(res.headers['x-total-count']).toBe('3');

@@ -133,27 +133,29 @@ As listagens trazem até 500 itens e saem sem cache. O administrador não pode d
 
 Campos do corpo em `POST` e `PUT`:
 
-| Campo         | Regra                                                   |
-| ------------- | ------------------------------------------------------- |
-| `title`       | Obrigatório no `POST`, até 120 caracteres               |
-| `date`        | Obrigatório no `POST`, formato `AAAA-MM-DD` e data real |
-| `location`    | Obrigatório no `POST`                                   |
-| `description` | Opcional, texto de até 1000 caracteres                  |
-| `layout`      | Opcional, um `id` de `GET /layouts` (padrão `basico`)   |
+| Campo         | Regra                                                         |
+| ------------- | ------------------------------------------------------------- |
+| `title`       | Obrigatório no `POST`, até 120 caracteres                     |
+| `date`        | Obrigatório no `POST`, formato `AAAA-MM-DD` e data real       |
+| `location`    | Obrigatório no `POST`, nome do local                          |
+| `kind`        | Opcional, `casamento`, `quinze` ou `evento` (padrão `evento`) |
+| `time`        | Opcional, horário `HH:mm`. Texto em branco limpa              |
+| `address`     | Opcional, até 120 caracteres. Texto em branco limpa           |
+| `description` | Opcional, texto de até 1000 caracteres                        |
+| `layout`      | Opcional, um `id` de `GET /layouts` (padrão `sunset`)         |
 
 `GET /layouts` devolve a lista que o front usa para montar a escolha de tema, sem login:
 
 ```json
 [
-  { "id": "basico", "name": "Básico" },
-  { "id": "praia", "name": "Praia" },
-  { "id": "luz", "name": "Luz" },
-  { "id": "infantil", "name": "Infantil" },
-  { "id": "corporativo", "name": "Corporativo" }
+  { "id": "sunset", "name": "Pôr do sol", "from": "#ffe3d3", "to": "#ff9a85", "accent": "#c2392b" },
+  { "id": "lavender", "name": "Lavanda", "from": "#ece5ff", "to": "#a793ff", "accent": "#5b3fd1" },
+  { "id": "sage", "name": "Jardim", "from": "#e6f1de", "to": "#90c186", "accent": "#2f6b3a" },
+  { "id": "gold", "name": "Champanhe", "from": "#fff3cf", "to": "#f5b83d", "accent": "#8a5a00" }
 ]
 ```
 
-Layout fora da lista devolve `400 layout inválido, use um de: basico, praia, luz, infantil, corporativo`, na criação e na edição. Evento antigo que tenha um layout que não existe mais é lido com `basico`.
+Layout fora da lista devolve `400 layout inválido, use um de: sunset, lavender, sage, gold`, na criação e na edição. Os ids são os mesmos `themeId` do front, e o campo no evento continua se chamando `layout`. Evento antigo que tenha um layout que não existe mais (como `basico`) é lido com `sunset`. `kind`, `time` e `address` inválidos devolvem `400`; evento antigo sem esses campos é lido com `kind: "evento"`, `time: null` e `address: null`.
 
 Resposta de um evento:
 
@@ -164,8 +166,11 @@ Resposta de um evento:
   "title": "Casamento",
   "date": "2026-12-01",
   "location": "Rio de Janeiro",
+  "kind": "casamento",
+  "time": "19:30",
+  "address": "Rua das Flores, 100 — Botafogo, Rio de Janeiro",
   "description": "",
-  "layout": "basico",
+  "layout": "sunset",
   "slug": null,
   "whatsapp": null,
   "pixKey": null,
@@ -202,21 +207,26 @@ A `url` é montada com a variável `FRONTEND_URL` e o caminho `/convite/<slug>`.
 
 ### Convidados do evento (protegidas)
 
-| Método | Rota                          | O que faz                                                   | Resposta |
-| ------ | ----------------------------- | ----------------------------------------------------------- | -------- |
-| GET    | `/events/:id/guests`          | Lista quem respondeu o convite, do mais antigo ao mais novo | 200      |
-| PUT    | `/events/:id/guests/:guestId` | Corrige os dados de um convidado                            | 200      |
-| DELETE | `/events/:id/guests/:guestId` | Remove um convidado da lista                                | 204      |
-| GET    | `/events/:id/summary`         | Totais do evento para o painel                              | 200      |
+| Método | Rota                          | O que faz                                        | Resposta |
+| ------ | ----------------------------- | ------------------------------------------------ | -------- |
+| GET    | `/events/:id/guests`          | Lista os convidados, do mais antigo ao mais novo | 200      |
+| POST   | `/events/:id/guests`          | Pré-cadastra um convidado (nome e telefone)      | 201      |
+| PUT    | `/events/:id/guests/:guestId` | Edita dados ou marca a resposta de um convidado  | 200      |
+| DELETE | `/events/:id/guests/:guestId` | Remove um convidado da lista                     | 204      |
+| GET    | `/events/:id/summary`         | Totais do evento para o painel                   | 200      |
+
+O organizador cadastra a lista antes de mandar o convite. Cada convidado nasce com `status: "pendente"` e ganha um `code` aleatório, que forma o link pessoal dele: `FRONTEND_URL/convite/<slug>?c=<code>`. Quem não está na lista também pode responder pelo link aberto do convite, e entra com `origin: "convite"`.
+
+`POST /events/:id/guests` aceita `name` (obrigatório, 2 a 120 caracteres), `phone` (opcional, DDD e número), e também `status`, `plusOne` e `plusOneName` para o organizador já marcar a resposta. Nome repetido no mesmo evento, ignorando maiúsculas, acentos e espaços, devolve `409 Já existe um convidado com esse nome neste evento`. Não existe e-mail: o convidado é identificado pelo `code` ou pelo nome.
 
 `GET /events/:id/guests` aceita estes parâmetros, que podem ser combinados:
 
-| Parâmetro   | O que faz                                                                                        |
-| ----------- | ------------------------------------------------------------------------------------------------ |
-| `confirmed` | `true` (quem vai) ou `false` (quem recusou). Outro valor devolve `400`                           |
-| `search`    | Texto de até 100 caracteres, procurado no nome e no e-mail, sem diferenciar maiúsculas e acentos |
-| `limit`     | Itens por página, de 1 a 100. Sem `limit`, a lista vem inteira                                   |
-| `page`      | Página, a partir de 1 (padrão 1). Só vale junto com `limit`                                      |
+| Parâmetro | O que faz                                                                                          |
+| --------- | -------------------------------------------------------------------------------------------------- |
+| `status`  | `pendente`, `confirmado` ou `recusado`. Outro valor devolve `400`                                  |
+| `search`  | Texto de até 100 caracteres, procurado no nome e no telefone, sem diferenciar maiúsculas e acentos |
+| `limit`   | Itens por página, de 1 a 100. Sem `limit`, a lista vem inteira                                     |
+| `page`    | Página, a partir de 1 (padrão 1). Só vale junto com `limit`                                        |
 
 O corpo continua sendo a lista de convidados. O total fica nos headers `X-Total-Count` (itens depois dos filtros), `X-Page` e `X-Total-Pages`, liberados para o navegador por CORS. Parâmetro inválido devolve `400`. Cada item da lista:
 
@@ -224,31 +234,43 @@ O corpo continua sendo a lista de convidados. O total fica nos headers `X-Total-
 {
   "id": "9f2c...",
   "name": "Ana Souza",
-  "email": "ana@email.com",
   "phone": "21987654321",
-  "confirmed": true,
+  "status": "confirmado",
   "plusOne": true,
+  "plusOneName": "Pedro",
+  "message": "Estaremos lá!",
+  "origin": "organizador",
+  "code": "q1W2e3R4t5Y6u7I8o9P0aQ",
+  "respondedAt": "2026-11-10T18:30:00.000Z",
   "createdAt": "2026-11-06T22:00:00.000Z"
 }
 ```
 
-`PUT /events/:id/guests/:guestId` aceita `name`, `phone`, `confirmed` e `plusOne`. Só os campos enviados mudam, e a resposta é o convidado completo, no mesmo formato da lista. O `email` não muda, porque ele identifica o convidado: se vier no corpo, é ignorado, e um corpo sem nenhum campo editável devolve `400`. Quem passa para `confirmed: false` perde o acompanhante junto, e enviar `confirmed: false` com `plusOne: true` devolve `400`. Convidado inexistente ou com `guestId` de formato inválido devolve `404 Convidado não encontrado`.
+`PUT /events/:id/guests/:guestId` aceita `name`, `phone`, `status`, `plusOne` e `plusOneName`. Só os campos enviados mudam, e a resposta é o convidado completo. O `code`, a `origin` e a data de criação não mudam. Sair de `confirmado` zera o acompanhante, e voltar para `pendente` limpa `respondedAt`. Enviar `plusOne: true` para quem não está confirmado devolve `400`, e trocar o nome para o de outro convidado devolve `409`. Um corpo sem nenhum campo editável devolve `400`. Convidado inexistente ou com `guestId` de formato inválido devolve `404 Convidado não encontrado`.
 
 ```json
-{ "name": "Ana Maria", "phone": "(21) 91234-5678", "confirmed": true, "plusOne": false }
+{ "status": "confirmado", "plusOne": true, "plusOneName": "Pedro" }
 ```
 
-`DELETE /events/:id/guests/:guestId` remove o convidado e devolve `204` sem corpo. O resumo do evento deixa de contá-lo, junto com o acompanhante, e o mesmo e-mail pode confirmar presença de novo. Repetir a chamada, ou usar um `guestId` inexistente ou de formato inválido, devolve `404 Convidado não encontrado`. Depois da remoção os dados do convidado (nome, e-mail e telefone) não ficam guardados em nenhum outro lugar da API.
+`DELETE /events/:id/guests/:guestId` remove o convidado e devolve `204` sem corpo. O resumo deixa de contá-lo, o link pessoal dele deixa de identificá-lo e o mesmo nome pode ser cadastrado ou responder de novo. Repetir a chamada, ou usar um `guestId` inexistente ou de formato inválido, devolve `404 Convidado não encontrado`.
 
 `GET /events/:id/summary`:
 
 ```json
-{ "total": 4, "confirmed": 3, "declined": 1, "plusOnes": 2, "attending": 5 }
+{
+  "invited": 5,
+  "confirmed": 2,
+  "declined": 1,
+  "pending": 2,
+  "companions": 1,
+  "expectedPeople": 3,
+  "responseRate": 60
+}
 ```
 
-`total` é quem respondeu, `declined` é quem disse que não vai, `plusOnes` conta os acompanhantes e `attending` é `confirmed + plusOnes`. Convidado que ainda não respondeu não aparece, porque a API só conhece quem respondeu o convite.
+`invited` é toda a lista, `companions` conta os acompanhantes dos confirmados, `expectedPeople` é `confirmed + companions` e `responseRate` é o percentual de `confirmed + declined` sobre `invited`, de 0 a 100.
 
-As rotas de convidados só funcionam para o dono do evento (`404 Evento não encontrado` para evento de outro organizador, inexistente ou com `id` inválido) e saem com `Cache-Control: no-store`, porque trazem e-mail e telefone.
+As rotas de convidados só funcionam para o dono do evento (`404 Evento não encontrado` para evento de outro organizador, inexistente ou com `id` inválido) e saem com `Cache-Control: no-store`, porque trazem telefone e o código do link pessoal.
 
 ### Presentes (protegidas)
 
@@ -256,15 +278,18 @@ As rotas de convidados só funcionam para o dono do evento (`404 Evento não enc
 | ------ | --------------------------- | -------------------------------------------------------------- | -------- |
 | GET    | `/events/:id/gifts`         | Lista as sugestões de presente, das mais antigas às mais novas | 200      |
 | POST   | `/events/:id/gifts`         | Cadastra uma sugestão                                          | 201      |
-| PUT    | `/events/:id/gifts/:giftId` | Edita nome e/ou descrição                                      | 200      |
+| PUT    | `/events/:id/gifts/:giftId` | Edita os campos enviados                                       | 200      |
 | DELETE | `/events/:id/gifts/:giftId` | Remove a sugestão                                              | 204      |
 
 Campos do corpo em `POST` e `PUT`:
 
-| Campo         | Regra                                     |
-| ------------- | ----------------------------------------- |
-| `name`        | Obrigatório no `POST`, até 120 caracteres |
-| `description` | Opcional, até 300 caracteres              |
+| Campo         | Regra                                                                                      |
+| ------------- | ------------------------------------------------------------------------------------------ |
+| `name`        | Obrigatório no `POST`, até 120 caracteres                                                  |
+| `description` | Opcional, até 300 caracteres                                                               |
+| `emoji`       | Opcional, até 16 caracteres (padrão `🎁`)                                                  |
+| `price`       | Opcional, valor sugerido em reais de 0 a 1.000.000, arredondado para centavos (padrão `0`) |
+| `note`        | Opcional, até 200 caracteres. Texto em branco limpa                                        |
 
 Resposta de um presente:
 
@@ -273,6 +298,9 @@ Resposta de um presente:
   "id": "Xk29...",
   "name": "Jogo de panelas",
   "description": "Inox",
+  "emoji": "🍳",
+  "price": 349.9,
+  "note": "Pode ser de outra marca",
   "createdAt": "2026-11-12T22:00:00.000Z"
 }
 ```
@@ -313,12 +341,29 @@ A resposta é o evento completo, como no `PUT /events/:id`. Sem nenhum desses ca
   "title": "Casamento",
   "date": "2026-12-01",
   "location": "Rio de Janeiro",
+  "kind": "casamento",
+  "time": "19:30",
+  "address": "Rua das Flores, 100 — Botafogo, Rio de Janeiro",
   "description": "Venha celebrar com a gente",
-  "layout": "basico"
+  "layout": "sunset",
+  "guest": null
 }
 ```
 
 Não devolve `id`, `organizerId`, `createdAt` nem dados de Pix. Slug inexistente, de formato inválido, trocado ou desativado devolve `404 Convite não encontrado`. A resposta sai com `Cache-Control: no-store`, para o link desativado parar de funcionar na hora.
+
+### Nomes dos campos no front
+
+O front usa alguns nomes diferentes. O adapter HTTP do front faz esta tradução:
+
+| Front                   | Back                      |
+| ----------------------- | ------------------------- |
+| `themeId`               | `layout`                  |
+| `place`                 | `location`                |
+| `message` (boas-vindas) | `description`             |
+| Presente: `title`       | Presente: `name`          |
+| Presente: `note`        | Presente: `note`          |
+| `GET /events/:id/stats` | `GET /events/:id/summary` |
 
 ### Presentes do convite (sem login)
 
@@ -326,7 +371,16 @@ Não devolve `id`, `organizerId`, `createdAt` nem dados de Pix. Slug inexistente
 
 ```json
 {
-  "gifts": [{ "id": "Xk29...", "name": "Jogo de panelas", "description": "Inox" }],
+  "gifts": [
+    {
+      "id": "Xk29...",
+      "name": "Jogo de panelas",
+      "description": "Inox",
+      "emoji": "🍳",
+      "price": 349.9,
+      "note": null
+    }
+  ],
   "pix": {
     "key": "casal@email.com",
     "name": "Maria Silva",
@@ -338,39 +392,54 @@ Não devolve `id`, `organizerId`, `createdAt` nem dados de Pix. Slug inexistente
 
 Quando o organizador não habilitou o Pix, `pix` vem `null`. O `payload` é o Pix copia e cola (BR Code estático, com CRC16) pronto: o front mostra o texto com um botão de copiar e gera o QR code a partir dele, sem valor definido (o convidado digita no app do banco). O QR code deve ser gerado a partir do `payload`, nunca da `key`, senão o app do banco não reconhece. O convidado envia o comprovante ao WhatsApp. O limite de 120 consultas por IP vale para essa rota também.
 
-### Confirmação de presença (sem login)
+### Link pessoal e confirmação de presença (sem login)
 
-`POST /invites/:slug/rsvp` registra a resposta do convidado. Não precisa de token.
+`GET /invites/:slug?c=<code>` devolve os dados do convite e, em `guest`, a resposta atual do dono do link (`name`, `status`, `plusOne`, `plusOneName`, `message`). Sem `c`, ou com um código desconhecido, `guest` vem `null` e o front mostra o formulário aberto. O telefone e o código nunca voltam nessa rota.
 
-| Campo       | Regra                                                               |
-| ----------- | ------------------------------------------------------------------- |
-| `name`      | Obrigatório, até 120 caracteres                                     |
-| `email`     | Obrigatório, e-mail válido, até 254 caracteres                      |
-| `phone`     | Obrigatório, telefone brasileiro com DDD (10 ou 11 dígitos)         |
-| `confirmed` | Obrigatório, `true` (vai) ou `false` (não vai)                      |
-| `plusOne`   | Opcional (padrão `false`), `true` só vale se `confirmed` for `true` |
+`POST /invites/:slug/rsvp` registra a resposta. Não precisa de token.
+
+| Campo         | Regra                                                                          |
+| ------------- | ------------------------------------------------------------------------------ |
+| `code`        | Opcional. Código do link pessoal (`?c=` do link). Com ele, o `name` é ignorado |
+| `name`        | Obrigatório sem `code`, de 2 a 120 caracteres                                  |
+| `status`      | Obrigatório, `confirmado` ou `recusado`                                        |
+| `phone`       | Opcional, telefone brasileiro com DDD (10 ou 11 dígitos)                       |
+| `plusOne`     | Opcional (padrão `false`), `true` só vale com `status: "confirmado"`           |
+| `plusOneName` | Opcional, até 120 caracteres, só vale com `plusOne: true`                      |
+| `message`     | Opcional, recado de até 200 caracteres                                         |
 
 ```json
 {
-  "name": "Ana Souza",
-  "email": "ana@email.com",
-  "phone": "(21) 98765-4321",
-  "confirmed": true,
-  "plusOne": true
+  "code": "q1W2e3R4t5Y6u7I8o9P0aQ",
+  "status": "confirmado",
+  "plusOne": true,
+  "plusOneName": "Pedro",
+  "message": "Estaremos lá!"
 }
 ```
 
 Resposta `201`:
 
 ```json
-{ "name": "Ana Souza", "confirmed": true, "plusOne": true }
+{
+  "name": "Ana Souza",
+  "status": "confirmado",
+  "plusOne": true,
+  "plusOneName": "Pedro",
+  "message": "Estaremos lá!",
+  "code": "q1W2e3R4t5Y6u7I8o9P0aQ"
+}
 ```
 
-O convidado é identificado pelo e-mail. O mesmo e-mail não confirma duas vezes no mesmo evento, ignorando maiúsculas e espaços, e a resposta é `409 Esse e-mail já confirmou presença`. Pessoas com o mesmo nome e e-mails diferentes são aceitas, e o mesmo e-mail pode confirmar em eventos diferentes. O telefone é salvo só com dígitos (o `+55` é removido).
+Como a resposta é tratada:
 
-E-mail e telefone são dados pessoais (LGPD). Eles não voltam na resposta da rota pública, e o front deve avisar o convidado de que os dados serão usados só para o evento. O convidado fica salvo em `events/{id}/guests`, e a data da confirmação sempre vem do servidor.
+- **Com `code` válido**: atualiza exatamente aquele convidado, com o nome que o organizador cadastrou, e pode ser repetida para mudar de ideia.
+- **Sem `code`**: procura o nome na lista (sem diferenciar maiúsculas, acentos e espaços). Se achar um convidado `pendente`, responde por ele. Se o nome já respondeu, devolve `409 Esse nome já respondeu. Use o seu link pessoal para alterar a resposta`. Se não achar, cria um convidado novo com `origin: "convite"`.
+- `code` desconhecido, de outro evento ou malformado é tratado como se não tivesse sido enviado.
 
-Erros: `400` para dados inválidos, `409` para e-mail repetido, e `404 Convite não encontrado` se o link não existe, foi trocado ou foi desativado.
+O `code` guardado pelo convidado (devolvido na resposta `201`) permite a ele mudar a resposta depois. O telefone é salvo só com dígitos (o `+55` é removido) e não volta na resposta. Telefone é dado pessoal (LGPD): o front deve avisar que ele será usado só para o evento. A data da resposta (`respondedAt`) vem sempre do servidor.
+
+Erros: `400` para dados inválidos (inclusive `status: "pendente"`), `409` para nome que já respondeu sem o link pessoal, e `404 Convite não encontrado` se o link não existe, foi trocado ou foi desativado.
 
 ### Teste das rotas
 

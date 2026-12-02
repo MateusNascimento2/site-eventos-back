@@ -30,14 +30,14 @@ describe('FirestoreEventRepository', () => {
   it('evento antigo com layout que não existe volta para o padrão ao ser lido', async () => {
     const db = new FakeFirestore();
     const repositorio = new FirestoreEventRepository(db);
-    await repositorio.create(novoEvento({ layout: 'praia' }));
+    await repositorio.create(novoEvento({ layout: 'gold' }));
     db.dados.events['doc-1'].layout = 'elegante';
 
     const achado = await repositorio.findById('doc-1');
     const todos = await repositorio.findAll();
 
-    expect(achado.layout).toBe('basico');
-    expect(todos[0].layout).toBe('basico');
+    expect(achado.layout).toBe('sunset');
+    expect(todos[0].layout).toBe('sunset');
   });
 
   it('findById devolve o evento ou null', async () => {

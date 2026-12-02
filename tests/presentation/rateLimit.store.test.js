@@ -108,7 +108,7 @@ describe('limite guardado no Firestore', () => {
   it('os limites de rotas diferentes têm contadores separados', async () => {
     const store = new FirestoreRateLimitStore(new FakeFirestore());
     const app = criarApp(store, { public: { write: { max: 1, windowMs: JANELA } } });
-    const corpo = { name: 'Ana', email: 'ana@teste.com', phone: '21999998888', confirmed: true };
+    const corpo = { name: 'Ana', phone: '21999998888', status: 'confirmado' };
 
     await request(app).post('/invites/AAAAAAAAAAAA/rsvp').send(corpo);
     const bloqueada = await request(app).post('/invites/AAAAAAAAAAAA/rsvp').send(corpo);

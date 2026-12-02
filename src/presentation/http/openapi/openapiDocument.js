@@ -9,6 +9,9 @@ const texto = (extra = {}) => ({ type: 'string', ...extra });
 const textoOuNulo = (extra = {}) => ({ type: 'string', nullable: true, ...extra });
 const data = { type: 'string', format: 'date-time' };
 
+const TIPOS_EVENTO = ['casamento', 'quinze', 'evento'];
+const STATUS_CONVIDADO = ['pendente', 'confirmado', 'recusado'];
+
 const ERROS = {
   400: 'BadRequest',
   401: 'Unauthorized',
@@ -63,7 +66,10 @@ const eventoPropriedades = {
   organizerId: texto({ description: 'UID do organizador dono do evento' }),
   title: texto({ maxLength: 120 }),
   date: texto({ format: 'date', example: '2026-12-20' }),
-  location: texto(),
+  location: texto({ description: 'Nome do local' }),
+  kind: texto({ enum: TIPOS_EVENTO }),
+  time: textoOuNulo({ pattern: '^([01]\\d|2[0-3]):[0-5]\\d$', example: '19:30' }),
+  address: textoOuNulo({ maxLength: 120 }),
   description: texto({ maxLength: 1000 }),
   layout: texto({ enum: LAYOUTS.map((layout) => layout.id) }),
   slug: textoOuNulo({
@@ -85,7 +91,14 @@ const schemas = {
   },
   Layout: {
     type: 'object',
-    properties: { id: texto({ example: 'basico' }), name: texto({ example: 'Básico' }) },
+    description: 'Tema do convite. O id é o mesmo themeId do front',
+    properties: {
+      id: texto({ example: 'sunset' }),
+      name: texto({ example: 'Pôr do sol' }),
+      from: texto({ example: '#ffe3d3' }),
+      to: texto({ example: '#ff9a85' }),
+      accent: texto({ example: '#c2392b' }),
+    },
   },
   Event: { type: 'object', properties: eventoPropriedades },
   EventInput: {
@@ -95,6 +108,9 @@ const schemas = {
       title: eventoPropriedades.title,
       date: eventoPropriedades.date,
       location: eventoPropriedades.location,
+      kind: { ...eventoPropriedades.kind, default: 'evento' },
+      time: eventoPropriedades.time,
+      address: eventoPropriedades.address,
       description: eventoPropriedades.description,
       layout: { ...eventoPropriedades.layout, default: LAYOUTS[0].id },
     },
@@ -107,6 +123,9 @@ const schemas = {
       title: eventoPropriedades.title,
       date: eventoPropriedades.date,
       location: eventoPropriedades.location,
+      kind: eventoPropriedades.kind,
+      time: eventoPropriedades.time,
+      address: eventoPropriedades.address,
       description: eventoPropriedades.description,
       layout: eventoPropriedades.layout,
     },
@@ -129,35 +148,63 @@ const schemas = {
   Guest: {
     type: 'object',
     properties: {
-      id: texto({ description: 'Hash SHA-256 do e-mail do convidado' }),
+      id: texto({ description: 'ID gerado pelo Firestore' }),
       name: texto({ maxLength: 120 }),
-      email: texto({ format: 'email' }),
-      phone: texto({ description: 'Somente dígitos', example: '21999998888' }),
-      confirmed: { type: 'boolean' },
+      phone: textoOuNulo({ description: 'Somente dígitos', example: '21999998888' }),
+      status: texto({ enum: STATUS_CONVIDADO }),
       plusOne: { type: 'boolean' },
+      plusOneName: textoOuNulo({ maxLength: 120 }),
+      message: textoOuNulo({ maxLength: 200, description: 'Recado deixado pelo convidado' }),
+      origin: texto({
+        enum: ['organizador', 'convite'],
+        description: 'organizador: pré-cadastrado. convite: respondeu pelo link aberto',
+      }),
+      code: texto({
+        description: 'Código do link pessoal. O link é /convite/{slug}?c={code} no front',
+      }),
+      respondedAt: { ...data, nullable: true },
       createdAt: data,
+    },
+  },
+  GuestInput: {
+    type: 'object',
+    required: ['name'],
+    description:
+      'Pré-cadastro. O convidado nasce pendente, com link pessoal. plusOne só vale com status confirmado e plusOneName só vale com plusOne.',
+    properties: {
+      name: texto({ minLength: 2, maxLength: 120 }),
+      phone: texto({ description: 'Opcional. DDD e número' }),
+      status: texto({ enum: STATUS_CONVIDADO, default: 'pendente' }),
+      plusOne: { type: 'boolean', default: false },
+      plusOneName: texto({ maxLength: 120 }),
     },
   },
   GuestUpdate: {
     type: 'object',
     minProperties: 1,
     description:
-      'Informe ao menos um campo. O e-mail não pode ser alterado. confirmed false zera plusOne.',
+      'Informe ao menos um campo. Sair de confirmado zera plusOne e plusOneName. Voltar para pendente limpa respondedAt.',
     properties: {
-      name: texto({ maxLength: 120 }),
+      name: texto({ minLength: 2, maxLength: 120 }),
       phone: texto({ description: 'DDD e número' }),
-      confirmed: { type: 'boolean' },
+      status: texto({ enum: STATUS_CONVIDADO }),
       plusOne: { type: 'boolean' },
+      plusOneName: texto({ maxLength: 120 }),
     },
   },
   EventSummary: {
     type: 'object',
     properties: {
-      total: { type: 'integer' },
+      invited: { type: 'integer', description: 'Todos os convidados da lista' },
       confirmed: { type: 'integer' },
       declined: { type: 'integer' },
-      plusOnes: { type: 'integer' },
-      attending: { type: 'integer', description: 'confirmed + plusOnes' },
+      pending: { type: 'integer' },
+      companions: { type: 'integer', description: 'Acompanhantes dos confirmados' },
+      expectedPeople: { type: 'integer', description: 'confirmed + companions' },
+      responseRate: {
+        type: 'integer',
+        description: 'Percentual de (confirmed + declined) sobre invited, de 0 a 100',
+      },
     },
   },
   Gift: {
@@ -166,19 +213,39 @@ const schemas = {
       id: texto(),
       name: texto({ maxLength: 120 }),
       description: texto({ maxLength: 300 }),
+      emoji: texto({ maxLength: 16, example: '🎁' }),
+      price: {
+        type: 'number',
+        minimum: 0,
+        maximum: 1000000,
+        description: 'Valor sugerido em reais',
+      },
+      note: textoOuNulo({ maxLength: 200 }),
       createdAt: data,
     },
   },
   GiftInput: {
     type: 'object',
     required: ['name'],
-    properties: { name: texto({ maxLength: 120 }), description: texto({ maxLength: 300 }) },
+    properties: {
+      name: texto({ maxLength: 120 }),
+      description: texto({ maxLength: 300 }),
+      emoji: texto({ maxLength: 16, default: '🎁' }),
+      price: { type: 'number', minimum: 0, maximum: 1000000, default: 0 },
+      note: texto({ maxLength: 200 }),
+    },
   },
   GiftUpdate: {
     type: 'object',
     minProperties: 1,
-    description: 'Informe ao menos um campo',
-    properties: { name: texto({ maxLength: 120 }), description: texto({ maxLength: 300 }) },
+    description: 'Informe ao menos um campo. note em branco limpa a observação',
+    properties: {
+      name: texto({ maxLength: 120 }),
+      description: texto({ maxLength: 300 }),
+      emoji: texto({ maxLength: 16 }),
+      price: { type: 'number', minimum: 0, maximum: 1000000 },
+      note: texto({ maxLength: 200 }),
+    },
   },
   InviteLink: {
     type: 'object',
@@ -218,8 +285,24 @@ const schemas = {
       title: texto(),
       date: texto({ format: 'date' }),
       location: texto(),
+      kind: texto({ enum: TIPOS_EVENTO }),
+      time: textoOuNulo(),
+      address: textoOuNulo(),
       description: texto(),
       layout: texto({ enum: LAYOUTS.map((layout) => layout.id) }),
+      guest: {
+        type: 'object',
+        nullable: true,
+        description:
+          'Resposta atual do convidado dono do link pessoal (?c=). null sem código ou com código desconhecido',
+        properties: {
+          name: texto(),
+          status: texto({ enum: STATUS_CONVIDADO }),
+          plusOne: { type: 'boolean' },
+          plusOneName: textoOuNulo(),
+          message: textoOuNulo(),
+        },
+      },
     },
   },
   PublicGifts: {
@@ -227,7 +310,14 @@ const schemas = {
     properties: {
       gifts: lista({
         type: 'object',
-        properties: { id: texto(), name: texto(), description: texto() },
+        properties: {
+          id: texto(),
+          name: texto(),
+          description: texto(),
+          emoji: texto(),
+          price: { type: 'number' },
+          note: textoOuNulo(),
+        },
       }),
       pix: {
         type: 'object',
@@ -246,21 +336,28 @@ const schemas = {
   },
   RsvpInput: {
     type: 'object',
-    required: ['name', 'email', 'phone', 'confirmed'],
+    required: ['status'],
+    description:
+      'Com code, a resposta vai para o convidado dono do link e name é ignorado. Sem code, name é obrigatório.',
     properties: {
-      name: texto({ maxLength: 120 }),
-      email: texto({ format: 'email' }),
-      phone: texto({ description: 'DDD e número' }),
-      confirmed: { type: 'boolean' },
-      plusOne: { type: 'boolean', default: false, description: 'Só vale se confirmed for true' },
+      code: texto({ description: 'Código do link pessoal (query c do link)' }),
+      name: texto({ minLength: 2, maxLength: 120 }),
+      phone: texto({ description: 'Opcional. DDD e número' }),
+      status: texto({ enum: ['confirmado', 'recusado'] }),
+      plusOne: { type: 'boolean', default: false, description: 'Só vale com status confirmado' },
+      plusOneName: texto({ maxLength: 120, description: 'Só vale com plusOne' }),
+      message: texto({ maxLength: 200 }),
     },
   },
   RsvpResult: {
     type: 'object',
     properties: {
       name: texto(),
-      confirmed: { type: 'boolean' },
+      status: texto({ enum: ['confirmado', 'recusado'] }),
       plusOne: { type: 'boolean' },
+      plusOneName: textoOuNulo(),
+      message: textoOuNulo(),
+      code: texto({ description: 'Código do link pessoal, para o convidado alterar a resposta' }),
     },
   },
   AdminSummary: {
@@ -320,6 +417,12 @@ const respostasComuns = {
 
 const parametros = {
   EventId: { name: 'id', in: 'path', required: true, description: 'ID do evento', schema: texto() },
+  Codigo: {
+    name: 'c',
+    in: 'query',
+    description: 'Código do link pessoal do convidado',
+    schema: texto(),
+  },
   GuestId: {
     name: 'guestId',
     in: 'path',
@@ -361,15 +464,15 @@ const cabecalhosPaginacao = {
 
 const consultaConvidados = [
   {
-    name: 'confirmed',
+    name: 'status',
     in: 'query',
-    description: 'Filtra por confirmação',
-    schema: texto({ enum: ['true', 'false'] }),
+    description: 'Filtra por status',
+    schema: texto({ enum: STATUS_CONVIDADO }),
   },
   {
     name: 'search',
     in: 'query',
-    description: 'Busca por nome ou e-mail, sem diferenciar maiúsculas e acentos',
+    description: 'Busca por nome ou telefone, sem diferenciar maiúsculas e acentos',
     schema: texto({ maxLength: 100 }),
   },
   {
@@ -526,6 +629,16 @@ const paths = {
       },
       erros: [400, 404],
     }),
+    post: operacao({
+      tag: 'Convidados',
+      resumo: 'Pré-cadastra um convidado',
+      descricao:
+        'Nasce pendente e já com o código do link pessoal. Nome repetido no mesmo evento retorna 409.',
+      parametros: [parametro('EventId')],
+      requestBody: corpo('GuestInput'),
+      ok: { 201: json('Convidado criado', ref('Guest')) },
+      erros: [400, 404, 409],
+    }),
   },
   '/events/{id}/guests/{guestId}': {
     put: operacao({
@@ -534,7 +647,7 @@ const paths = {
       parametros: [parametro('EventId'), parametro('GuestId')],
       requestBody: corpo('GuestUpdate'),
       ok: { 200: json('Convidado atualizado', ref('Guest')) },
-      erros: [400, 404],
+      erros: [400, 404, 409],
     }),
     delete: operacao({
       tag: 'Convidados',
@@ -613,7 +726,7 @@ const paths = {
       tag: 'Convite público',
       resumo: 'Dados públicos do convite',
       publica: true,
-      parametros: [parametro('Slug')],
+      parametros: [parametro('Slug'), parametro('Codigo')],
       ok: { 200: json('Convite', ref('PublicInvite')) },
       erros: [404, 429],
     }),
@@ -632,7 +745,8 @@ const paths = {
     post: operacao({
       tag: 'Convite público',
       resumo: 'Confirma ou recusa presença',
-      descricao: 'Cada e-mail responde uma vez por evento. Repetir o e-mail retorna 409.',
+      descricao:
+        'Com o código do link pessoal, atualiza aquele convidado quantas vezes quiser. Sem código, responde pelo nome e só funciona uma vez: nome que já respondeu retorna 409.',
       publica: true,
       parametros: [parametro('Slug')],
       requestBody: corpo('RsvpInput'),

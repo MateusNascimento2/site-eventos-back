@@ -13,13 +13,16 @@ class EventController {
   }
 
   create = async (req, res) => {
-    const { title, date, location, description, layout } = req.body || {};
+    const { title, date, location, kind, time, address, description, layout } = req.body || {};
 
     const event = await this.createEvent.execute({
       organizerId: req.user.uid,
       title,
       date,
       location,
+      kind,
+      time,
+      address,
       description,
       layout,
     });

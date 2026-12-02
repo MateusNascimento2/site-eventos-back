@@ -8,15 +8,21 @@ class GetEventSummary {
     await this.getEvent.execute({ eventId, organizerId });
     const guests = await this.guestRepository.listByEvent(eventId);
 
-    const confirmed = guests.filter((g) => g.confirmed).length;
-    const plusOnes = guests.filter((g) => g.plusOne).length;
+    const confirmados = guests.filter((g) => g.status === 'confirmado');
+    const confirmed = confirmados.length;
+    const declined = guests.filter((g) => g.status === 'recusado').length;
+    const pending = guests.filter((g) => g.status === 'pendente').length;
+    const companions = confirmados.filter((g) => g.plusOne).length;
+    const invited = guests.length;
 
     return {
-      total: guests.length,
+      invited,
       confirmed,
-      declined: guests.length - confirmed,
-      plusOnes,
-      attending: confirmed + plusOnes,
+      declined,
+      pending,
+      companions,
+      expectedPeople: confirmed + companions,
+      responseRate: invited ? Math.round(((confirmed + declined) / invited) * 100) : 0,
     };
   }
 }

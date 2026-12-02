@@ -9,10 +9,10 @@ class CreateGift {
     this.getEvent = getEvent;
   }
 
-  async execute({ eventId, organizerId, name, description }) {
+  async execute({ eventId, organizerId, name, description, emoji, price, note }) {
     await this.getEvent.execute({ eventId, organizerId });
 
-    const gift = new Gift({ name, description });
+    const gift = new Gift({ name, description, emoji, price, note });
 
     const existentes = await this.giftRepository.listByEvent(eventId);
     if (existentes.length >= MAXIMO_POR_EVENTO) {

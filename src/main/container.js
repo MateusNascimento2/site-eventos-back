@@ -19,6 +19,7 @@ const { ListGifts } = require('../application/use-cases/ListGifts');
 const { UpdateGift } = require('../application/use-cases/UpdateGift');
 const { DeleteGift } = require('../application/use-cases/DeleteGift');
 const { ListGuests } = require('../application/use-cases/ListGuests');
+const { CreateGuest } = require('../application/use-cases/CreateGuest');
 const { GetEventSummary } = require('../application/use-cases/GetEventSummary');
 const { UpdateGuest } = require('../application/use-cases/UpdateGuest');
 const { DeleteGuest } = require('../application/use-cases/DeleteGuest');
@@ -51,6 +52,7 @@ const {
   setUserDisabled: firebaseSetUserDisabled,
 } = require('../infrastructure/firebase/userAccess');
 const { generateSlug: cryptoGenerateSlug } = require('../infrastructure/security/generateSlug');
+const { generateCode: cryptoGenerateCode } = require('../infrastructure/security/generateCode');
 const { verifyToken: firebaseVerifyToken } = require('../infrastructure/firebase/tokenVerifier');
 const { EventController } = require('../presentation/http/controllers/EventController');
 const { InviteController } = require('../presentation/http/controllers/InviteController');
@@ -79,6 +81,7 @@ function buildContainer({
   setUserDisabled = firebaseSetUserDisabled,
   verifyToken = firebaseVerifyToken,
   generateSlug = cryptoGenerateSlug,
+  generateCode = cryptoGenerateCode,
   getFrontendUrl = () => process.env.FRONTEND_URL,
 } = {}) {
   const getEvent = new GetEvent({ eventRepository });
@@ -100,14 +103,20 @@ function buildContainer({
   });
 
   const publicInviteController = new PublicInviteController({
-    getPublicInvite: new GetPublicInvite({ eventRepository, organizerRepository }),
+    getPublicInvite: new GetPublicInvite({ eventRepository, organizerRepository, guestRepository }),
     getPublicGifts: new GetPublicGifts({ eventRepository, giftRepository, organizerRepository }),
-    createRsvp: new CreateRsvp({ eventRepository, guestRepository, organizerRepository }),
+    createRsvp: new CreateRsvp({
+      eventRepository,
+      guestRepository,
+      organizerRepository,
+      generateCode,
+    }),
   });
 
   const guestController = new GuestController({
     listGuests: new ListGuests({ guestRepository, getEvent }),
     getEventSummary: new GetEventSummary({ guestRepository, getEvent }),
+    createGuest: new CreateGuest({ guestRepository, getEvent, generateCode }),
     updateGuest: new UpdateGuest({ guestRepository, getEvent }),
     deleteGuest: new DeleteGuest({ guestRepository, getEvent }),
   });

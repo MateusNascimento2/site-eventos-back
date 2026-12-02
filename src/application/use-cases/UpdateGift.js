@@ -2,7 +2,7 @@ const { Gift } = require('../../domain/entities/Gift');
 const { ValidationError } = require('../../domain/errors');
 const { findGift } = require('./findGift');
 
-const CAMPOS_EDITAVEIS = ['name', 'description'];
+const CAMPOS_EDITAVEIS = ['name', 'description', 'emoji', 'price', 'note'];
 
 class UpdateGift {
   constructor({ giftRepository, getEvent }) {
@@ -28,6 +28,9 @@ class UpdateGift {
     return this.giftRepository.update(eventId, giftId, {
       name: atualizado.name,
       description: atualizado.description,
+      emoji: atualizado.emoji,
+      price: atualizado.price,
+      note: atualizado.note,
     });
   }
 }

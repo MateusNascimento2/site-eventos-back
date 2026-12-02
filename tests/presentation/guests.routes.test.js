@@ -1,51 +1,150 @@
 const request = require('supertest');
-const { createApp } = require('../../src/main/app');
-const { buildContainer } = require('../../src/main/container');
-const { InMemoryEventRepository } = require('../helpers/InMemoryEventRepository');
-const { InMemoryOrganizerRepository } = require('../helpers/InMemoryOrganizerRepository');
-const { InMemoryGuestRepository } = require('../helpers/InMemoryGuestRepository');
+const { criarApp, cadastrar, responder, listar, comToken } = require('../helpers/guestApp');
 
-const usuarios = {
-  'token-a': { uid: 'uid-a', email: 'a@teste.com' },
-  'token-b': { uid: 'uid-b', email: 'b@teste.com' },
-};
+describe('POST /events/:id/guests (pré-cadastro)', () => {
+  it('exige autenticação', async () => {
+    const { app } = await criarApp();
 
-const verifyToken = async (token) => {
-  if (!usuarios[token]) throw new Error('token ruim');
-  return usuarios[token];
-};
+    const res = await request(app).post('/events/evento-1/guests').send({ name: 'Ana Souza' });
 
-const evento = { title: 'Casamento', date: '2026-12-01', location: 'Rio de Janeiro' };
-const comToken = (req, token = 'token-a') => req.set('Authorization', `Bearer ${token}`);
-
-async function criarApp() {
-  const app = createApp({
-    checkDatabase: async () => {},
-    container: buildContainer({
-      eventRepository: new InMemoryEventRepository(),
-      guestRepository: new InMemoryGuestRepository(),
-      organizerRepository: new InMemoryOrganizerRepository(),
-      verifyToken,
-    }),
+    expect(res.status).toBe(401);
   });
-  await comToken(request(app).post('/events')).send(evento);
-  const convite = await comToken(request(app).post('/events/evento-1/invite'));
-  return { app, slug: convite.body.slug };
-}
 
-let contador = 0;
-const confirmar = (app, slug, extra) => {
-  contador += 1;
-  return request(app)
-    .post(`/invites/${slug}/rsvp`)
-    .send({
-      name: `Convidado ${contador}`,
-      email: `convidado${contador}@teste.com`,
+  it('cadastra o convidado como pendente, com link pessoal, e devolve 201 sem cache', async () => {
+    const { app } = await criarApp();
+
+    const res = await cadastrar(app, { name: '  Ana Souza ', phone: '(21) 98765-4321' });
+
+    expect(res.status).toBe(201);
+    expect(res.headers['cache-control']).toBe('no-store');
+    expect(res.body).toEqual({
+      id: expect.any(String),
+      name: 'Ana Souza',
       phone: '21987654321',
-      confirmed: true,
-      ...extra,
+      status: 'pendente',
+      plusOne: false,
+      plusOneName: null,
+      message: null,
+      origin: 'organizador',
+      code: 'codigo0000000000000001',
+      respondedAt: null,
+      createdAt: expect.any(String),
     });
-};
+  });
+
+  it('o telefone é opcional e o nome já basta', async () => {
+    const { app } = await criarApp();
+
+    const res = await cadastrar(app, { name: 'Bruno Lima' });
+
+    expect(res.status).toBe(201);
+    expect(res.body.phone).toBeNull();
+  });
+
+  it('aceita cadastrar já como confirmado, com acompanhante, e marca a data da resposta', async () => {
+    const { app } = await criarApp();
+
+    const res = await cadastrar(app, {
+      name: 'Carla Dias',
+      status: 'confirmado',
+      plusOne: true,
+      plusOneName: ' Pedro ',
+    });
+
+    expect(res.status).toBe(201);
+    expect(res.body).toMatchObject({
+      status: 'confirmado',
+      plusOne: true,
+      plusOneName: 'Pedro',
+      respondedAt: expect.any(String),
+    });
+  });
+
+  it('cada convidado recebe um código diferente e o convidado aparece na lista', async () => {
+    const { app } = await criarApp();
+
+    const a = await cadastrar(app, { name: 'Ana Souza' });
+    const b = await cadastrar(app, { name: 'Bruno Lima' });
+    const lista = await listar(app);
+
+    expect(a.body.code).not.toBe(b.body.code);
+    expect(lista.body.map((g) => g.name)).toEqual(['Ana Souza', 'Bruno Lima']);
+  });
+
+  it('ignora id, code, origin e createdAt enviados no corpo', async () => {
+    const { app } = await criarApp();
+
+    const res = await cadastrar(app, {
+      name: 'Ana Souza',
+      id: 'x',
+      code: 'invasor-invasor-invasor',
+      origin: 'convite',
+      createdAt: '2000-01-01T00:00:00.000Z',
+      respondedAt: '2000-01-01T00:00:00.000Z',
+    });
+
+    expect(res.status).toBe(201);
+    expect(res.body.id).not.toBe('x');
+    expect(res.body.code).toBe('codigo0000000000000001');
+    expect(res.body.origin).toBe('organizador');
+    expect(res.body.createdAt).not.toBe('2000-01-01T00:00:00.000Z');
+    expect(res.body.respondedAt).toBeNull();
+  });
+
+  it('retorna 409 para o mesmo nome, mesmo com outra grafia, mas aceita em outro evento', async () => {
+    const { app } = await criarApp();
+    await cadastrar(app, { name: 'José Álvares' });
+
+    const repetido = await cadastrar(app, { name: '  JOSE   alvares ' });
+    await comToken(request(app).post('/events')).send({
+      title: 'Outro',
+      date: '2026-12-02',
+      location: 'Rio',
+    });
+    const outroEvento = await cadastrar(app, { name: 'José Álvares' }, 'token-a', 'evento-2');
+
+    expect(repetido.status).toBe(409);
+    expect(repetido.body).toEqual({ error: 'Já existe um convidado com esse nome neste evento' });
+    expect(outroEvento.status).toBe(201);
+  });
+
+  it('retorna 400 para dados inválidos', async () => {
+    const { app } = await criarApp();
+    const casos = [
+      {},
+      { name: '' },
+      { name: 'A' },
+      { name: 'a'.repeat(121) },
+      { name: 'Ana', phone: '12345' },
+      { name: 'Ana', phone: 123 },
+      { name: 'Ana', status: 'talvez' },
+      { name: 'Ana', plusOne: 'sim' },
+      { name: 'Ana', plusOne: true },
+      { name: 'Ana', status: 'recusado', plusOne: true },
+      { name: 'Ana', plusOneName: 'Pedro' },
+      { name: 'Ana', status: 'confirmado', plusOne: true, plusOneName: 'a'.repeat(121) },
+    ];
+
+    for (const corpo of casos) {
+      expect((await cadastrar(app, corpo)).status).toBe(400);
+    }
+    const semCorpo = await comToken(request(app).post('/events/evento-1/guests'));
+    expect(semCorpo.status).toBe(400);
+    expect((await listar(app)).body).toEqual([]);
+  });
+
+  it('retorna 404 para evento de outro organizador, inexistente ou id inválido', async () => {
+    const { app } = await criarApp();
+
+    const alheio = await cadastrar(app, { name: 'Ana Souza' }, 'token-b');
+    const inexistente = await cadastrar(app, { name: 'Ana Souza' }, 'token-a', 'nao-existe');
+    const invalido = await cadastrar(app, { name: 'Ana Souza' }, 'token-a', '..%2Fx');
+
+    for (const res of [alheio, inexistente, invalido]) expect(res.status).toBe(404);
+    expect(alheio.body).toEqual({ error: 'Evento não encontrado' });
+    expect((await listar(app)).body).toEqual([]);
+  });
+});
 
 describe('GET /events/:id/guests', () => {
   it('exige autenticação', async () => {
@@ -54,105 +153,134 @@ describe('GET /events/:id/guests', () => {
     expect((await request(app).get('/events/evento-1/guests')).status).toBe(401);
   });
 
-  it('devolve lista vazia quando ninguém respondeu', async () => {
+  it('devolve lista vazia quando não há convidados', async () => {
     const { app } = await criarApp();
 
-    const res = await comToken(request(app).get('/events/evento-1/guests'));
+    const res = await listar(app);
 
     expect(res.status).toBe(200);
     expect(res.body).toEqual([]);
   });
 
-  it('lista os convidados com contato, do mais antigo ao mais novo, sem cache', async () => {
+  it('lista pré-cadastrados e respostas do convite, do mais antigo ao mais novo, sem cache', async () => {
     const { app, slug } = await criarApp();
-    await confirmar(app, slug, { name: 'Ana', email: 'ana@teste.com', plusOne: true });
-    await confirmar(app, slug, { name: 'Bruno', confirmed: false });
+    await cadastrar(app, { name: 'Ana', phone: '21987654321' });
+    await responder(app, slug, {
+      name: 'Bruno',
+      status: 'confirmado',
+      plusOne: true,
+      plusOneName: 'Júlia',
+      message: 'Parabéns!',
+    });
 
-    const res = await comToken(request(app).get('/events/evento-1/guests'));
+    const res = await listar(app);
 
     expect(res.status).toBe(200);
-    expect(res.body.map((g) => g.name)).toEqual(['Ana', 'Bruno']);
-    expect(res.body[0]).toMatchObject({
-      name: 'Ana',
-      email: 'ana@teste.com',
-      phone: '21987654321',
-      confirmed: true,
-      plusOne: true,
-    });
-    expect(res.body[0].id).toEqual(expect.any(String));
     expect(res.headers['cache-control']).toBe('no-store');
+    expect(res.body.map((g) => [g.name, g.status, g.origin])).toEqual([
+      ['Ana', 'pendente', 'organizador'],
+      ['Bruno', 'confirmado', 'convite'],
+    ]);
+    expect(res.body[1]).toMatchObject({
+      plusOne: true,
+      plusOneName: 'Júlia',
+      message: 'Parabéns!',
+      respondedAt: expect.any(String),
+      code: expect.any(String),
+    });
+    expect(res.body[0]).not.toHaveProperty('nameKey');
   });
 
-  it('filtra por confirmed=true e confirmed=false', async () => {
-    const { app, slug } = await criarApp();
-    await confirmar(app, slug, { name: 'Vai' });
-    await confirmar(app, slug, { name: 'Nao vai', confirmed: false });
+  it('filtra por status', async () => {
+    const { app } = await criarApp();
+    await cadastrar(app, { name: 'Pendente' });
+    await cadastrar(app, { name: 'Vai', status: 'confirmado' });
+    await cadastrar(app, { name: 'Nao vai', status: 'recusado' });
 
-    const vao = await comToken(request(app).get('/events/evento-1/guests?confirmed=true'));
-    const naoVao = await comToken(request(app).get('/events/evento-1/guests?confirmed=false'));
+    const nomes = async (status) =>
+      (await listar(app, `?status=${status}`)).body.map((g) => g.name);
 
-    expect(vao.body.map((g) => g.name)).toEqual(['Vai']);
-    expect(naoVao.body.map((g) => g.name)).toEqual(['Nao vai']);
+    expect(await nomes('pendente')).toEqual(['Pendente']);
+    expect(await nomes('confirmado')).toEqual(['Vai']);
+    expect(await nomes('recusado')).toEqual(['Nao vai']);
   });
 
   it('retorna 400 para filtro inválido', async () => {
     const { app } = await criarApp();
 
-    for (const consulta of ['confirmed=talvez', 'confirmed=', 'confirmed=true&confirmed=false']) {
-      const res = await comToken(request(app).get(`/events/evento-1/guests?${consulta}`));
-      expect(res.status).toBe(400);
-      expect(res.body).toEqual({ error: 'confirmed deve ser true ou false' });
+    for (const consulta of ['status=talvez', 'status=', 'confirmed=true', 'status=a&status=b']) {
+      const res = await listar(app, `?${consulta}`);
+      expect(res.status).toBe(consulta === 'confirmed=true' ? 200 : 400);
     }
+    expect((await listar(app, '?status=talvez')).body).toEqual({
+      error: 'status deve ser pendente, confirmado, recusado',
+    });
   });
 
   it('retorna 404 para evento de outro organizador, inexistente ou id inválido', async () => {
     const { app } = await criarApp();
 
-    const alheio = await comToken(request(app).get('/events/evento-1/guests'), 'token-b');
+    const alheio = await listar(app, '', 'token-b');
     const inexistente = await comToken(request(app).get('/events/nao-existe/guests'));
     const invalido = await comToken(request(app).get('/events/..%2Fx/guests'));
 
-    for (const res of [alheio, inexistente, invalido]) {
-      expect(res.status).toBe(404);
-    }
+    for (const res of [alheio, inexistente, invalido]) expect(res.status).toBe(404);
     expect(alheio.body).toEqual({ error: 'Evento não encontrado' });
   });
 });
 
 describe('GET /events/:id/summary', () => {
+  const resumo = (app, token = 'token-a') =>
+    comToken(request(app).get('/events/evento-1/summary'), token);
+
   it('exige autenticação', async () => {
     const { app } = await criarApp();
 
     expect((await request(app).get('/events/evento-1/summary')).status).toBe(401);
   });
 
-  it('devolve zeros quando ninguém respondeu', async () => {
+  it('devolve zeros quando não há convidados', async () => {
     const { app } = await criarApp();
 
-    const res = await comToken(request(app).get('/events/evento-1/summary'));
+    const res = await resumo(app);
 
     expect(res.status).toBe(200);
-    expect(res.body).toEqual({ total: 0, confirmed: 0, declined: 0, plusOnes: 0, attending: 0 });
+    expect(res.body).toEqual({
+      invited: 0,
+      confirmed: 0,
+      declined: 0,
+      pending: 0,
+      companions: 0,
+      expectedPeople: 0,
+      responseRate: 0,
+    });
   });
 
-  it('conta respostas, confirmados, recusas, acompanhantes e total de presentes', async () => {
+  it('conta convidados, respostas, pendentes, acompanhantes e a taxa de resposta', async () => {
     const { app, slug } = await criarApp();
-    await confirmar(app, slug, { plusOne: true });
-    await confirmar(app, slug, { plusOne: true });
-    await confirmar(app, slug);
-    await confirmar(app, slug, { confirmed: false });
+    await cadastrar(app, { name: 'Pendente 1' });
+    await cadastrar(app, { name: 'Pendente 2' });
+    await cadastrar(app, { name: 'Com +1', status: 'confirmado', plusOne: true });
+    await cadastrar(app, { name: 'Sozinho', status: 'confirmado' });
+    await responder(app, slug, { name: 'Aberto', status: 'recusado' });
 
-    const res = await comToken(request(app).get('/events/evento-1/summary'));
+    const res = await resumo(app);
 
-    expect(res.body).toEqual({ total: 4, confirmed: 3, declined: 1, plusOnes: 2, attending: 5 });
+    expect(res.body).toEqual({
+      invited: 5,
+      confirmed: 2,
+      declined: 1,
+      pending: 2,
+      companions: 1,
+      expectedPeople: 3,
+      responseRate: 60,
+    });
     expect(res.headers['cache-control']).toBe('no-store');
   });
 
   it('retorna 404 para evento de outro organizador', async () => {
     const { app } = await criarApp();
 
-    const res = await comToken(request(app).get('/events/evento-1/summary'), 'token-b');
-
-    expect(res.status).toBe(404);
+    expect((await resumo(app, 'token-b')).status).toBe(404);
   });
 });

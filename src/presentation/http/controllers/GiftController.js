@@ -11,13 +11,16 @@ class GiftController {
   }
 
   create = async (req, res) => {
-    const { name, description } = req.body || {};
+    const { name, description, emoji, price, note } = req.body || {};
 
     const gift = await this.createGift.execute({
       eventId: req.params.id,
       organizerId: req.user.uid,
       name,
       description,
+      emoji,
+      price,
+      note,
     });
 
     res.status(201).json(paraResposta(gift));

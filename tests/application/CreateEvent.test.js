@@ -16,7 +16,8 @@ describe('CreateEvent', () => {
 
     expect(criado.id).toBe('evento-1');
     expect(criado.organizerId).toBe('uid-1');
-    expect(criado.layout).toBe('basico');
+    expect(criado.layout).toBe('sunset');
+    expect(criado).toMatchObject({ kind: 'evento', time: null, address: null });
     expect(await repositorio.findById('evento-1')).toEqual(criado);
   });
 

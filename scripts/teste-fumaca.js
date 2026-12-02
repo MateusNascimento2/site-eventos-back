@@ -34,7 +34,7 @@ async function executar() {
     const convidadoRef = eventoRef.collection('guests').doc();
     await convidadoRef.set({
       name: 'Convidado de Teste',
-      confirmed: true,
+      status: 'confirmado',
       plusOne: true,
       createdAt: new Date().toISOString(),
     });
@@ -48,7 +48,7 @@ async function executar() {
     const verificacoes = [
       ['evento pertence ao organizador', evento.organizerId === uid],
       ['convidado gravado na subcoleção do evento', convidados.size === 1],
-      ['convidado confirmado', convidado.confirmed === true],
+      ['convidado confirmado', convidado.status === 'confirmado'],
       ['acompanhante (+1) gravado', convidado.plusOne === true],
     ];
 

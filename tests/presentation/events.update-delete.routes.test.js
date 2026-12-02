@@ -39,14 +39,14 @@ describe('PUT /events/:id', () => {
 
     const res = await comToken(request(app).put('/events/evento-1')).send({
       title: 'Casamento da Ana',
-      layout: 'praia',
+      layout: 'lavender',
     });
 
     expect(res.status).toBe(200);
     expect(res.body).toMatchObject({
       id: 'evento-1',
       title: 'Casamento da Ana',
-      layout: 'praia',
+      layout: 'lavender',
       date: '2026-12-01',
       location: 'Rio de Janeiro',
     });

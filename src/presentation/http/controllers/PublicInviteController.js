@@ -6,7 +6,10 @@ class PublicInviteController {
   }
 
   get = async (req, res) => {
-    const invite = await this.getPublicInvite.execute({ slug: req.params.slug });
+    const invite = await this.getPublicInvite.execute({
+      slug: req.params.slug,
+      code: req.query.c,
+    });
 
     // Sem cache, para o link desativado ou trocado parar de funcionar na hora
     res.set('Cache-Control', 'no-store');
@@ -22,15 +25,17 @@ class PublicInviteController {
   };
 
   rsvp = async (req, res) => {
-    const { name, email, phone, confirmed, plusOne } = req.body || {};
+    const { code, name, phone, status, plusOne, plusOneName, message } = req.body || {};
 
     const resultado = await this.createRsvp.execute({
       slug: req.params.slug,
+      code,
       name,
-      email,
       phone,
-      confirmed,
+      status,
       plusOne,
+      plusOneName,
+      message,
     });
 
     res.set('Cache-Control', 'no-store');

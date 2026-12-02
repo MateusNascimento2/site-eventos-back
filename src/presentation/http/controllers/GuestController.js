@@ -1,6 +1,6 @@
+const { STATUS } = require('../../../domain/entities/Guest');
 const { ValidationError } = require('../../../domain/errors');
 
-const FILTROS = { true: true, false: false };
 const BUSCA_MAXIMA = 100;
 const LIMITE_MAXIMO = 100;
 
@@ -15,21 +15,34 @@ function numeroInteiro(valor, campo, maximo) {
 }
 
 function paraResposta(guest) {
-  return { id: guest.id, ...guest.toPlain() };
+  return {
+    id: guest.id,
+    name: guest.name,
+    phone: guest.phone,
+    status: guest.status,
+    plusOne: guest.plusOne,
+    plusOneName: guest.plusOneName,
+    message: guest.message,
+    origin: guest.origin,
+    code: guest.code,
+    respondedAt: guest.respondedAt,
+    createdAt: guest.createdAt,
+  };
 }
 
 class GuestController {
-  constructor({ listGuests, getEventSummary, updateGuest, deleteGuest }) {
+  constructor({ listGuests, getEventSummary, createGuest, updateGuest, deleteGuest }) {
     this.listGuests = listGuests;
+    this.createGuest = createGuest;
     this.updateGuest = updateGuest;
     this.deleteGuest = deleteGuest;
     this.getEventSummary = getEventSummary;
   }
 
   list = async (req, res) => {
-    const { confirmed } = req.query;
-    if (confirmed !== undefined && !(confirmed in FILTROS)) {
-      throw new ValidationError('confirmed deve ser true ou false');
+    const { status } = req.query;
+    if (status !== undefined && !STATUS.includes(status)) {
+      throw new ValidationError(`status deve ser ${STATUS.join(', ')}`);
     }
 
     const { search, page, limit } = req.query;
@@ -43,7 +56,7 @@ class GuestController {
     const resultado = await this.listGuests.execute({
       eventId: req.params.id,
       organizerId: req.user.uid,
-      confirmed: confirmed === undefined ? undefined : FILTROS[confirmed],
+      status,
       search: search?.trim(),
       page: page === undefined ? 1 : numeroInteiro(page, 'page'),
       limit: limit === undefined ? undefined : numeroInteiro(limit, 'limit', LIMITE_MAXIMO),
@@ -56,6 +69,17 @@ class GuestController {
       'X-Total-Pages': String(resultado.totalPages),
     });
     res.json(resultado.guests.map(paraResposta));
+  };
+
+  create = async (req, res) => {
+    const guest = await this.createGuest.execute({
+      eventId: req.params.id,
+      organizerId: req.user.uid,
+      dados: req.body || {},
+    });
+
+    res.set('Cache-Control', 'no-store');
+    res.status(201).json(paraResposta(guest));
   };
 
   update = async (req, res) => {

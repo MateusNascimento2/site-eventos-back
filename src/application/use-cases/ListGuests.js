@@ -1,11 +1,9 @@
+const { STATUS } = require('../../domain/entities/Guest');
 const { ValidationError } = require('../../domain/errors');
 
 // Busca sem diferenciar maiúsculas e acentos
 function paraBusca(texto) {
-  return texto
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .toLowerCase();
+  return texto.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
 }
 
 class ListGuests {
@@ -14,19 +12,24 @@ class ListGuests {
     this.getEvent = getEvent;
   }
 
-  async execute({ eventId, organizerId, confirmed, search, page = 1, limit }) {
-    if (confirmed !== undefined && typeof confirmed !== 'boolean') {
-      throw new ValidationError('confirmed deve ser true ou false');
+  async execute({ eventId, organizerId, status, search, page = 1, limit }) {
+    if (status !== undefined && !STATUS.includes(status)) {
+      throw new ValidationError(`status deve ser ${STATUS.join(', ')}`);
     }
 
     await this.getEvent.execute({ eventId, organizerId });
     let guests = await this.guestRepository.listByEvent(eventId);
 
-    if (confirmed !== undefined) guests = guests.filter((g) => g.confirmed === confirmed);
+    if (status !== undefined) guests = guests.filter((g) => g.status === status);
 
     const termo = search ? paraBusca(search) : '';
     if (termo) {
-      guests = guests.filter((g) => paraBusca(`${g.name} ${g.email}`).includes(termo));
+      const digitos = termo.replace(/\D/g, '');
+      guests = guests.filter(
+        (g) =>
+          paraBusca(g.name).includes(termo) ||
+          (digitos.length >= 3 && (g.phone || '').includes(digitos)),
+      );
     }
 
     const total = guests.length;

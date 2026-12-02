@@ -17,6 +17,7 @@ function createEventRoutes({
   router.put('/:id/pix', eventController.updatePix);
   router.delete('/:id', eventController.remove);
   router.get('/:id/guests', guestController.list);
+  router.post('/:id/guests', guestController.create);
   router.put('/:id/guests/:guestId', guestController.update);
   router.delete('/:id/guests/:guestId', guestController.remove);
   router.get('/:id/summary', guestController.summary);

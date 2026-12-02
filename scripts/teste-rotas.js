@@ -107,7 +107,10 @@ async function executar() {
     const layouts = await chamar('GET', '/layouts');
     verificar(
       'GET /layouts lista os layouts sem login (200)',
-      layouts.status === 200 && layouts.corpo?.some((l) => l.id === 'basico'),
+      layouts.status === 200 &&
+        ['sunset', 'lavender', 'sage', 'gold'].every((tema) =>
+          layouts.corpo?.some((l) => l.id === tema),
+        ),
     );
 
     const docs = await chamar('GET', '/docs/openapi.json');
@@ -125,12 +128,34 @@ async function executar() {
     });
     verificar('POST /events com layout fora da lista devolve 400', layoutInvalido.status === 400);
 
+    const camposInvalidos = await chamar('POST', '/events', {
+      token,
+      corpo: { title: 'X', date: '2026-12-01', location: 'Rio', kind: 'festa', time: '25:00' },
+    });
+    verificar('POST /events com kind e time inválidos devolve 400', camposInvalidos.status === 400);
+
     const criado = await chamar('POST', '/events', {
       token,
-      corpo: { title: 'Evento do teste das rotas', date: '2026-12-01', location: 'Rio de Janeiro' },
+      corpo: {
+        title: 'Evento do teste das rotas',
+        date: '2026-12-01',
+        location: 'Rio de Janeiro',
+        kind: 'casamento',
+        time: '19:30',
+        address: 'Rua das Flores, 100 — Botafogo',
+        layout: 'lavender',
+      },
     });
     id = criado.corpo?.id || null;
-    verificar('POST /events cria o evento (201)', criado.status === 201 && Boolean(id));
+    verificar(
+      'POST /events cria o evento com tipo, horário, endereço e tema (201)',
+      criado.status === 201 &&
+        Boolean(id) &&
+        criado.corpo?.kind === 'casamento' &&
+        criado.corpo?.time === '19:30' &&
+        criado.corpo?.address === 'Rua das Flores, 100 — Botafogo' &&
+        criado.corpo?.layout === 'lavender',
+    );
     verificar('o dono do evento é o usuário do token', criado.corpo?.organizerId === eu.corpo?.id);
 
     const lista = await chamar('GET', '/events', { token });
@@ -177,41 +202,92 @@ async function executar() {
       publico.status === 200 &&
         publico.corpo?.title === 'Título editado' &&
         !('organizerId' in publico.corpo) &&
-        !('id' in publico.corpo),
+        !('id' in publico.corpo) &&
+        publico.corpo?.kind === 'casamento' &&
+        publico.corpo?.time === '19:30',
     );
 
     const nomeConvidado = `Convidado Teste ${Date.now()}`;
-    const emailConvidado = `convidado${Date.now()}@teste.com`;
+    const preCadastro = await chamar('POST', `/events/${id}/guests`, {
+      token,
+      corpo: { name: nomeConvidado, phone: '(21) 98765-4321' },
+    });
+    const codigo = preCadastro.corpo?.code;
+    verificar(
+      'POST /events/:id/guests pré-cadastra como pendente, com link pessoal (201)',
+      preCadastro.status === 201 &&
+        preCadastro.corpo?.status === 'pendente' &&
+        preCadastro.corpo?.origin === 'organizador' &&
+        typeof codigo === 'string' &&
+        codigo.length >= 16,
+    );
+
+    const cadastroRepetido = await chamar('POST', `/events/${id}/guests`, {
+      token,
+      corpo: { name: nomeConvidado.toUpperCase() },
+    });
+    verificar('pré-cadastrar o mesmo nome de novo devolve 409', cadastroRepetido.status === 409);
+
+    const cadastroInvalido = await chamar('POST', `/events/${id}/guests`, {
+      token,
+      corpo: { name: 'A' },
+    });
+    verificar(
+      'POST /events/:id/guests com nome curto devolve 400',
+      cadastroInvalido.status === 400,
+    );
+
+    const conviteComLink = await chamar('GET', `/invites/${novoConvite.corpo?.slug}?c=${codigo}`);
+    verificar(
+      'GET /invites/:slug?c= devolve o convidado dono do link e sem telefone (200)',
+      conviteComLink.status === 200 &&
+        conviteComLink.corpo?.guest?.name === nomeConvidado &&
+        conviteComLink.corpo?.guest?.status === 'pendente' &&
+        !('phone' in conviteComLink.corpo.guest),
+    );
+    verificar('GET /invites/:slug sem código devolve guest null', publico.corpo?.guest === null);
+
     const rsvp = await chamar('POST', `/invites/${novoConvite.corpo?.slug}/rsvp`, {
       corpo: {
-        name: nomeConvidado,
-        email: emailConvidado,
-        phone: '(21) 98765-4321',
-        confirmed: true,
+        code: codigo,
+        status: 'confirmado',
         plusOne: true,
+        plusOneName: 'Acompanhante Teste',
+        message: 'Estaremos lá!',
       },
     });
     verificar(
-      'POST /invites/:slug/rsvp confirma presença sem login (201)',
-      rsvp.status === 201 && rsvp.corpo?.name === nomeConvidado && rsvp.corpo?.plusOne === true,
+      'POST /invites/:slug/rsvp com o link pessoal atualiza o convidado (201)',
+      rsvp.status === 201 &&
+        rsvp.corpo?.name === nomeConvidado &&
+        rsvp.corpo?.status === 'confirmado' &&
+        rsvp.corpo?.plusOne === true,
+    );
+
+    const nomeAberto = `Convidado Aberto ${Date.now()}`;
+    const rsvpAberto = await chamar('POST', `/invites/${novoConvite.corpo?.slug}/rsvp`, {
+      corpo: { name: nomeAberto, status: 'recusado' },
+    });
+    verificar(
+      'POST /invites/:slug/rsvp sem link cria convidado novo pelo convite aberto (201)',
+      rsvpAberto.status === 201 && rsvpAberto.corpo?.status === 'recusado',
     );
 
     const rsvpRepetido = await chamar('POST', `/invites/${novoConvite.corpo?.slug}/rsvp`, {
-      corpo: {
-        name: 'Outro Nome',
-        email: emailConvidado.toUpperCase(),
-        phone: '21999998888',
-        confirmed: false,
-      },
+      corpo: { name: nomeAberto.toUpperCase(), status: 'confirmado' },
     });
-    verificar('o mesmo e-mail confirmando de novo devolve 409', rsvpRepetido.status === 409);
+    verificar(
+      'o mesmo nome respondendo de novo sem o link devolve 409',
+      rsvpRepetido.status === 409,
+    );
 
     const convidados = await chamar('GET', `/events/${id}/guests`, { token });
     verificar(
-      'GET /events/:id/guests lista o convidado com o e-mail (200)',
+      'GET /events/:id/guests lista os dois convidados (200)',
       convidados.status === 200 &&
-        convidados.corpo?.length === 1 &&
-        convidados.corpo[0].email === emailConvidado,
+        convidados.corpo?.length === 2 &&
+        convidados.corpo[0].name === nomeConvidado &&
+        convidados.corpo[0].status === 'confirmado',
     );
 
     const guestId = convidados.corpo?.[0]?.id;
@@ -220,57 +296,57 @@ async function executar() {
       corpo: { name: 'Convidado Editado' },
     });
     verificar(
-      'PUT /events/:id/guests/:guestId edita o nome e mantém e-mail e acompanhante (200)',
+      'PUT /events/:id/guests/:guestId edita o nome e mantém resposta e link (200)',
       convidadoEditado.status === 200 &&
         convidadoEditado.corpo?.name === 'Convidado Editado' &&
         convidadoEditado.corpo?.plusOne === true &&
-        convidadoEditado.corpo?.email === emailConvidado,
+        convidadoEditado.corpo?.code === codigo,
     );
     const convidadoInexistente = await chamar('PUT', `/events/${id}/guests/nao-existe`, {
       token,
-      corpo: { name: 'X' },
+      corpo: { name: 'Xis' },
     });
     verificar(
       'PUT /events/:id/guests/:guestId com convidado inexistente devolve 404',
       convidadoInexistente.status === 404,
     );
 
-    const buscaConvidado = await chamar('GET', `/events/${id}/guests?search=teste&limit=1`, {
+    const buscaConvidado = await chamar('GET', `/events/${id}/guests?search=aberto&limit=1`, {
       token,
     });
     verificar(
       'GET /events/:id/guests?search=...&limit=1 filtra e pagina (200)',
-      buscaConvidado.status === 200 && buscaConvidado.corpo?.length === 1,
+      buscaConvidado.status === 200 &&
+        buscaConvidado.corpo?.length === 1 &&
+        buscaConvidado.corpo[0].name === nomeAberto,
     );
     const limiteInvalido = await chamar('GET', `/events/${id}/guests?limit=0`, { token });
     verificar('GET /events/:id/guests?limit=0 devolve 400', limiteInvalido.status === 400);
 
-    const soQuemNaoVai = await chamar('GET', `/events/${id}/guests?confirmed=false`, { token });
+    const soRecusados = await chamar('GET', `/events/${id}/guests?status=recusado`, { token });
     verificar(
-      'GET /events/:id/guests?confirmed=false não traz quem confirmou',
-      soQuemNaoVai.status === 200 && soQuemNaoVai.corpo?.length === 0,
+      'GET /events/:id/guests?status=recusado traz só quem recusou',
+      soRecusados.status === 200 &&
+        soRecusados.corpo?.length === 1 &&
+        soRecusados.corpo[0].name === nomeAberto,
     );
+    const statusInvalido = await chamar('GET', `/events/${id}/guests?status=talvez`, { token });
+    verificar('GET /events/:id/guests?status=talvez devolve 400', statusInvalido.status === 400);
 
     const resumo = await chamar('GET', `/events/${id}/summary`, { token });
     verificar(
-      'GET /events/:id/summary conta 1 confirmado e 1 acompanhante',
+      'GET /events/:id/summary conta convidados, respostas e acompanhante',
       resumo.status === 200 &&
+        resumo.corpo?.invited === 2 &&
         resumo.corpo?.confirmed === 1 &&
-        resumo.corpo?.plusOnes === 1 &&
-        resumo.corpo?.attending === 2,
+        resumo.corpo?.declined === 1 &&
+        resumo.corpo?.pending === 0 &&
+        resumo.corpo?.companions === 1 &&
+        resumo.corpo?.expectedPeople === 2 &&
+        resumo.corpo?.responseRate === 100,
     );
 
-    const emailRemovido = `removido${Date.now()}@teste.com`;
-    await chamar('POST', `/invites/${novoConvite.corpo?.slug}/rsvp`, {
-      corpo: {
-        name: 'Convidado Removido',
-        email: emailRemovido,
-        phone: '21988887777',
-        confirmed: true,
-      },
-    });
-    const comRemovido = await chamar('GET', `/events/${id}/guests`, { token });
-    const idRemovido = comRemovido.corpo?.find((g) => g.email === emailRemovido)?.id;
+    const idRemovido = convidados.corpo?.find((g) => g.name === nomeAberto)?.id;
     const convidadoRemovido = await chamar('DELETE', `/events/${id}/guests/${idRemovido}`, {
       token,
     });
@@ -281,13 +357,13 @@ async function executar() {
       convidadoRemovido.status === 204 &&
         removidoDeNovo.status === 404 &&
         semRemovido.corpo?.length === 1 &&
-        semRemovido.corpo[0].email === emailConvidado,
+        semRemovido.corpo[0].code === codigo,
     );
 
     const rsvpInvalido = await chamar('POST', `/invites/${novoConvite.corpo?.slug}/rsvp`, {
-      corpo: { name: 'Sem confirmação', email: emailConvidado, phone: '21999998888' },
+      corpo: { name: 'Sem resposta' },
     });
-    verificar('POST /invites/:slug/rsvp sem confirmed devolve 400', rsvpInvalido.status === 400);
+    verificar('POST /invites/:slug/rsvp sem status devolve 400', rsvpInvalido.status === 400);
 
     const jsonQuebrado = await fetch(`${API_URL}/invites/${novoConvite.corpo?.slug}/rsvp`, {
       method: 'POST',
@@ -341,11 +417,21 @@ async function executar() {
 
     const presente = await chamar('POST', `/events/${id}/gifts`, {
       token,
-      corpo: { name: 'Jogo de panelas', description: 'Inox' },
+      corpo: {
+        name: 'Jogo de panelas',
+        description: 'Inox',
+        emoji: '🍳',
+        price: 349.9,
+        note: 'Pode ser de outra marca',
+      },
     });
     verificar(
-      'POST /events/:id/gifts cria o presente (201)',
-      presente.status === 201 && presente.corpo?.name === 'Jogo de panelas',
+      'POST /events/:id/gifts cria o presente com emoji, preço e observação (201)',
+      presente.status === 201 &&
+        presente.corpo?.name === 'Jogo de panelas' &&
+        presente.corpo?.emoji === '🍳' &&
+        presente.corpo?.price === 349.9 &&
+        presente.corpo?.note === 'Pode ser de outra marca',
     );
 
     const presenteInvalido = await chamar('POST', `/events/${id}/gifts`, {
@@ -354,14 +440,25 @@ async function executar() {
     });
     verificar('POST /events/:id/gifts sem name devolve 400', presenteInvalido.status === 400);
 
-    const presenteEditado = await chamar('PUT', `/events/${id}/gifts/${presente.corpo?.id}`, {
+    const precoInvalido = await chamar('POST', `/events/${id}/gifts`, {
       token,
-      corpo: { name: 'Jogo de panelas inox' },
+      corpo: { name: 'Panela', price: -5 },
     });
     verificar(
-      'PUT /events/:id/gifts/:giftId edita o nome e mantém a descrição (200)',
+      'POST /events/:id/gifts com price negativo devolve 400',
+      precoInvalido.status === 400,
+    );
+
+    const presenteEditado = await chamar('PUT', `/events/${id}/gifts/${presente.corpo?.id}`, {
+      token,
+      corpo: { name: 'Jogo de panelas inox', price: 399.9 },
+    });
+    verificar(
+      'PUT /events/:id/gifts/:giftId edita nome e preço e mantém o resto (200)',
       presenteEditado.status === 200 &&
         presenteEditado.corpo?.name === 'Jogo de panelas inox' &&
+        presenteEditado.corpo?.price === 399.9 &&
+        presenteEditado.corpo?.emoji === '🍳' &&
         presenteEditado.corpo?.description === 'Inox',
     );
 
@@ -430,9 +527,8 @@ async function executar() {
     const rsvpAposDesativar = await chamar('POST', `/invites/${novoConvite.corpo?.slug}/rsvp`, {
       corpo: {
         name: 'Depois de desativar',
-        email: 'depois@teste.com',
         phone: '21999998888',
-        confirmed: true,
+        status: 'confirmado',
       },
     });
     verificar('RSVP com o convite desativado devolve 404', rsvpAposDesativar.status === 404);
@@ -555,9 +651,8 @@ async function executar() {
       const rsvpFora = await chamar('POST', `/invites/${slugDoSegundo}/rsvp`, {
         corpo: {
           name: 'Fora do ar',
-          email: 'fora@teste.com',
           phone: '21999998888',
-          confirmed: true,
+          status: 'confirmado',
         },
       });
       verificar(

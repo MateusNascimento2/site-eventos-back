@@ -14,7 +14,7 @@ const usuarios = {
 };
 
 const comToken = (req, token) => req.set('Authorization', `Bearer ${token}`);
-const rsvp = { name: 'Bia', email: 'bia@teste.com', phone: '21999998888', confirmed: true };
+const rsvp = { name: 'Bia', phone: '21999998888', status: 'confirmado' };
 
 async function criarCenario() {
   const organizerRepository = new InMemoryOrganizerRepository();

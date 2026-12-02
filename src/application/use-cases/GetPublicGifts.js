@@ -17,7 +17,14 @@ class GetPublicGifts {
     const gifts = await this.giftRepository.listByEvent(event.id);
 
     return {
-      gifts: gifts.map((g) => ({ id: g.id, name: g.name, description: g.description })),
+      gifts: gifts.map((g) => ({
+        id: g.id,
+        name: g.name,
+        description: g.description,
+        emoji: g.emoji,
+        price: g.price,
+        note: g.note,
+      })),
       // O Pix só aparece quando o organizador habilitou
       pix: event.pixEnabled
         ? {

@@ -5,8 +5,18 @@ class CreateEvent {
     this.eventRepository = eventRepository;
   }
 
-  async execute({ organizerId, title, date, location, description, layout }) {
-    const event = new Event({ organizerId, title, date, location, description, layout });
+  async execute({ organizerId, title, date, location, kind, time, address, description, layout }) {
+    const event = new Event({
+      organizerId,
+      title,
+      date,
+      location,
+      kind,
+      time,
+      address,
+      description,
+      layout,
+    });
     return this.eventRepository.create(event);
   }
 }

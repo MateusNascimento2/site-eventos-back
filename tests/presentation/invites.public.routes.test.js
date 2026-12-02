@@ -50,7 +50,11 @@ describe('GET /invites/:slug (pública)', () => {
       date: '2026-12-01',
       location: 'Rio de Janeiro',
       description: 'Venha celebrar com a gente',
-      layout: 'basico',
+      layout: 'sunset',
+      kind: 'evento',
+      time: null,
+      address: null,
+      guest: null,
     });
   });
 

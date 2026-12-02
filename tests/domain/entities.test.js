@@ -1,5 +1,5 @@
 const { Event } = require('../../src/domain/entities/Event');
-const { Guest } = require('../../src/domain/entities/Guest');
+const { Guest, CODIGO_VALIDO, nomeParaChave } = require('../../src/domain/entities/Guest');
 const { Gift } = require('../../src/domain/entities/Gift');
 const { EventRepository } = require('../../src/domain/repositories/EventRepository');
 const { GuestRepository } = require('../../src/domain/repositories/GuestRepository');
@@ -18,7 +18,8 @@ describe('Event', () => {
     const evento = new Event(eventoValido);
 
     expect(evento.title).toBe('Casamento');
-    expect(evento.layout).toBe('basico');
+    expect(evento.layout).toBe('sunset');
+    expect(evento).toMatchObject({ kind: 'evento', time: null, address: null });
     expect(evento.pixEnabled).toBe(false);
     expect(evento.id).toBeNull();
   });
@@ -45,92 +46,117 @@ describe('Event', () => {
   });
 });
 
-const convidadoValido = {
-  name: 'Ana',
-  email: 'ana@teste.com',
-  phone: '(21) 98765-4321',
-  confirmed: true,
-};
+const convidadoValido = { name: 'Ana', phone: '(21) 98765-4321' };
 
 describe('Guest', () => {
-  it('cria convidado confirmado com acompanhante', () => {
-    const convidado = new Guest({ ...convidadoValido, name: ' Ana ', plusOne: true });
+  it('nasce pendente, sem acompanhante e com origem organizador', () => {
+    const convidado = new Guest({ name: ' Ana Souza ' });
 
-    expect(convidado.name).toBe('Ana');
-    expect(convidado.plusOne).toBe(true);
+    expect(convidado).toMatchObject({
+      name: 'Ana Souza',
+      phone: null,
+      status: 'pendente',
+      plusOne: false,
+      plusOneName: null,
+      message: null,
+      origin: 'organizador',
+      code: null,
+      respondedAt: null,
+    });
   });
 
-  it('normaliza o e-mail e o telefone', () => {
+  it('cria convidado confirmado com acompanhante, nome do acompanhante e recado', () => {
     const convidado = new Guest({
       ...convidadoValido,
-      email: '  Ana.Souza@Teste.COM ',
-      phone: '+55 (21) 98765-4321',
+      status: 'confirmado',
+      plusOne: true,
+      plusOneName: ' Pedro ',
+      message: ' Até lá! ',
     });
 
-    expect(convidado.email).toBe('ana.souza@teste.com');
-    expect(convidado.phone).toBe('21987654321');
+    expect(convidado).toMatchObject({ plusOne: true, plusOneName: 'Pedro', message: 'Até lá!' });
   });
 
-  it('aceita telefone fixo e celular com DDD', () => {
+  it('normaliza o telefone e aceita fixo e celular com DDD', () => {
+    expect(new Guest({ ...convidadoValido, phone: '+55 (21) 98765-4321' }).phone).toBe(
+      '21987654321',
+    );
     expect(new Guest({ ...convidadoValido, phone: '2133334444' }).phone).toBe('2133334444');
-    expect(new Guest({ ...convidadoValido, phone: '21 9 8765 4321' }).phone).toBe('21987654321');
+    expect(new Guest({ ...convidadoValido, phone: '' }).phone).toBeNull();
+  });
+
+  it('gera a chave do nome sem acento, caixa e espaços repetidos', () => {
+    expect(new Guest({ name: '  JOSÉ   Álvares ' }).nameKey).toBe('jose alvares');
+    expect(nomeParaChave('Ana  Souza')).toBe('ana souza');
   });
 
   it('toPlain tem os campos do convidado, sem o id', () => {
     const plano = new Guest({ ...convidadoValido, id: 'abc' }).toPlain();
 
     expect(Object.keys(plano).sort()).toEqual([
-      'confirmed',
+      'code',
       'createdAt',
-      'email',
+      'message',
       'name',
+      'nameKey',
+      'origin',
       'phone',
       'plusOne',
+      'plusOneName',
+      'respondedAt',
+      'status',
     ]);
   });
 
-  it('rejeita acompanhante sem confirmação', () => {
-    expect(() => new Guest({ ...convidadoValido, confirmed: false, plusOne: true })).toThrow(
-      ValidationError,
-    );
-  });
-
-  it('rejeita nome vazio, nome longo e confirmed que não é booleano', () => {
-    expect(() => new Guest({ ...convidadoValido, name: '' })).toThrow(ValidationError);
-    expect(() => new Guest({ ...convidadoValido, name: 'a'.repeat(121) })).toThrow(ValidationError);
-    expect(() => new Guest({ ...convidadoValido, confirmed: 'sim' })).toThrow(ValidationError);
-  });
-
-  it('rejeita e-mail ausente ou inválido', () => {
-    for (const email of [
-      undefined,
-      '',
-      '   ',
-      'sem-arroba',
-      'a@b',
-      'a b@c.com',
-      'a/b@c.com',
-      123,
-    ]) {
-      expect(() => new Guest({ ...convidadoValido, email })).toThrow(ValidationError);
+  it('rejeita acompanhante para quem não confirmou', () => {
+    for (const status of ['pendente', 'recusado']) {
+      expect(() => new Guest({ ...convidadoValido, status, plusOne: true })).toThrow(
+        ValidationError,
+      );
     }
-    expect(() => new Guest({ ...convidadoValido, email: `${'a'.repeat(250)}@b.com` })).toThrow(
-      ValidationError,
-    );
   });
 
-  it('rejeita telefone ausente ou inválido', () => {
-    for (const phone of [
-      undefined,
-      '',
-      '   ',
-      '12345',
-      'abc',
-      '0987654321',
-      '2188887777666',
-      123,
-    ]) {
+  it('rejeita nome do acompanhante sem acompanhante ou longo demais', () => {
+    expect(
+      () => new Guest({ ...convidadoValido, status: 'confirmado', plusOneName: 'Pedro' }),
+    ).toThrow(ValidationError);
+    expect(
+      () =>
+        new Guest({
+          ...convidadoValido,
+          status: 'confirmado',
+          plusOne: true,
+          plusOneName: 'a'.repeat(121),
+        }),
+    ).toThrow(ValidationError);
+  });
+
+  it('rejeita nome ausente, curto, longo ou que não é texto', () => {
+    for (const name of [undefined, '', '   ', 'A', 'a'.repeat(121), 123]) {
+      expect(() => new Guest({ ...convidadoValido, name })).toThrow(ValidationError);
+    }
+  });
+
+  it('rejeita status, plusOne e origem inválidos', () => {
+    expect(() => new Guest({ ...convidadoValido, status: 'talvez' })).toThrow(ValidationError);
+    expect(() => new Guest({ ...convidadoValido, plusOne: 'sim' })).toThrow(ValidationError);
+    expect(() => new Guest({ ...convidadoValido, origin: 'outro' })).toThrow(ValidationError);
+  });
+
+  it('rejeita telefone inválido e recado longo ou que não é texto', () => {
+    for (const phone of ['12345', 'abc', '0987654321', '2188887777666', 123]) {
       expect(() => new Guest({ ...convidadoValido, phone })).toThrow(ValidationError);
+    }
+    expect(() => new Guest({ ...convidadoValido, message: 'a'.repeat(201) })).toThrow(
+      ValidationError,
+    );
+    expect(() => new Guest({ ...convidadoValido, message: 5 })).toThrow(ValidationError);
+  });
+
+  it('o código do link pessoal aceita só letras, números, _ e - com 16 a 64 caracteres', () => {
+    expect(CODIGO_VALIDO.test('abcDEF123_-abcDEF123_-')).toBe(true);
+    for (const codigo of ['curto', '../../etc/passwd/xxxxxxxx', 'a'.repeat(65), 'a b'.repeat(8)]) {
+      expect(CODIGO_VALIDO.test(codigo)).toBe(false);
     }
   });
 });
@@ -180,17 +206,17 @@ describe('Event (limites)', () => {
 
 describe('Event (layout)', () => {
   it('aceita só os layouts da lista', () => {
-    for (const layout of ['basico', 'praia', 'luz', 'infantil', 'corporativo']) {
+    for (const layout of ['sunset', 'lavender', 'sage', 'gold']) {
       expect(new Event({ ...eventoValido, layout }).layout).toBe(layout);
     }
-    for (const layout of ['elegante', 'Praia', ' praia', '']) {
+    for (const layout of ['elegante', 'Sunset', ' sunset', 'basico', '']) {
       expect(() => new Event({ ...eventoValido, layout })).toThrow(ValidationError);
     }
   });
 
   it('informa os layouts válidos na mensagem de erro', () => {
     expect(() => new Event({ ...eventoValido, layout: 'elegante' })).toThrow(
-      'layout inválido, use um de: basico, praia, luz, infantil, corporativo',
+      'layout inválido, use um de: sunset, lavender, sage, gold',
     );
   });
 });

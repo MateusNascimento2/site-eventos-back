@@ -7,7 +7,6 @@ const {
 } = require('../src/infrastructure/repositories/FirestoreGuestRepository');
 const { Event } = require('../src/domain/entities/Event');
 const { Guest } = require('../src/domain/entities/Guest');
-const { ConflictError } = require('../src/domain/errors');
 
 async function executar() {
   const repositorio = new FirestoreEventRepository(db);
@@ -32,19 +31,13 @@ async function executar() {
     const inexistente = await repositorio.findById('id-que-nao-existe');
 
     const convidado = new Guest({
-      id: 'convidado-teste',
       name: 'Convidado Teste',
-      email: 'convidado@teste.com',
       phone: '21987654321',
-      confirmed: true,
+      code: 'codigo-de-teste-0001',
     });
-    await convidados.add(id, convidado);
-    let duplicado = false;
-    try {
-      await convidados.add(id, convidado);
-    } catch (erro) {
-      duplicado = erro instanceof ConflictError;
-    }
+    const salvo = await convidados.add(id, convidado);
+    const porCodigo = await convidados.findByCode(id, 'codigo-de-teste-0001');
+    const porNome = await convidados.findByNameKey(id, 'convidado teste');
     const guardados = await convidados.listByEvent(id);
 
     const verificacoes = [
@@ -54,9 +47,12 @@ async function executar() {
       ['findById devolve null quando não existe', inexistente === null],
       [
         'add grava o convidado no evento',
-        guardados.length === 1 && guardados[0].email === 'convidado@teste.com',
+        guardados.length === 1 &&
+          guardados[0].id === salvo.id &&
+          guardados[0].status === 'pendente',
       ],
-      ['add com o mesmo id lança ConflictError', duplicado],
+      ['findByCode acha o convidado pelo código do link pessoal', porCodigo?.id === salvo.id],
+      ['findByNameKey acha o convidado pelo nome', porNome?.id === salvo.id],
     ];
 
     let falhou = false;
