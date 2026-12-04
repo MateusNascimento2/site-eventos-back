@@ -1,8 +1,8 @@
 const { Organizer } = require('../../domain/entities/Organizer');
 const { NotFoundError, ValidationError } = require('../../domain/errors');
 
-// Só o nome muda: e-mail, bloqueio e data não são editáveis pelo próprio organizador
-const CAMPOS_EDITAVEIS = ['name'];
+// Só nome e WhatsApp mudam: e-mail, bloqueio e data não são editáveis pelo próprio organizador
+const CAMPOS_EDITAVEIS = ['name', 'whatsapp'];
 
 class UpdateOrganizer {
   constructor({ organizerRepository }) {
@@ -24,7 +24,10 @@ class UpdateOrganizer {
     // Reaproveita as validações da entidade
     const atualizado = new Organizer({ ...organizer, ...alteracoes });
 
-    return this.organizerRepository.update(uid, { name: atualizado.name });
+    return this.organizerRepository.update(uid, {
+      name: atualizado.name,
+      whatsapp: atualizado.whatsapp,
+    });
   }
 }
 

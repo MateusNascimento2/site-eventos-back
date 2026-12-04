@@ -10,12 +10,13 @@ class OrganizerController {
   }
 
   create = async (req, res) => {
-    const { name } = req.body || {};
+    const { name, whatsapp } = req.body || {};
 
     const organizer = await this.createOrganizer.execute({
       uid: req.user.uid,
       email: req.user.email,
       name,
+      whatsapp,
     });
 
     res.status(201).json(paraResposta(organizer));

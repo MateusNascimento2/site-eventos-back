@@ -263,6 +263,7 @@ const schemas = {
       id: texto({ description: 'UID do Firebase Auth' }),
       name: texto({ maxLength: 120 }),
       email: texto({ format: 'email' }),
+      whatsapp: textoOuNulo({ description: 'Somente dígitos', example: '21999998888' }),
       disabled: { type: 'boolean' },
       createdAt: data,
     },
@@ -270,13 +271,19 @@ const schemas = {
   OrganizerInput: {
     type: 'object',
     required: ['name'],
-    properties: { name: texto({ maxLength: 120 }) },
+    properties: {
+      name: texto({ maxLength: 120 }),
+      whatsapp: texto({ description: 'Opcional. DDD e número' }),
+    },
   },
   OrganizerUpdate: {
     type: 'object',
     minProperties: 1,
-    description: 'Informe ao menos um campo',
-    properties: { name: texto({ maxLength: 120 }) },
+    description: 'Informe ao menos um campo. whatsapp em branco limpa',
+    properties: {
+      name: texto({ maxLength: 120 }),
+      whatsapp: texto({ description: 'DDD e número' }),
+    },
   },
   PublicInvite: {
     type: 'object',

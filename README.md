@@ -83,22 +83,24 @@ Sem o cabeçalho a resposta é `401 Token não informado`, e com token inválido
 | ------ | ---------------- | --------------------------------- | ------- |
 | POST   | `/organizers`    | Cria o perfil de quem está logado | 201     |
 | GET    | `/organizers/me` | Devolve o perfil de quem logou    | 200     |
-| PUT    | `/organizers/me` | Edita o nome do perfil            | 200     |
+| PUT    | `/organizers/me` | Edita nome e WhatsApp do perfil   | 200     |
 
-`POST /organizers` recebe `{ "name": "Ana Souza" }` (obrigatório, até 120 caracteres). O `id` e o `email` vêm do token. Devolve:
+`POST /organizers` recebe `{ "name": "Ana Souza", "whatsapp": "(21) 98765-4321" }`. O `name` é obrigatório (até 120 caracteres) e o `whatsapp` é opcional (telefone brasileiro com DDD, salvo só com dígitos, sem o `+55`; texto em branco ou `null` deixa vazio). O `id` e o `email` vêm do token. Devolve:
 
 ```json
 {
   "id": "uid-do-firebase",
   "name": "Ana Souza",
   "email": "ana@email.com",
+  "whatsapp": "21987654321",
+  "disabled": false,
   "createdAt": "2026-10-28T22:00:00.000Z"
 }
 ```
 
-Erros: `400` sem nome, `409 Organizador já cadastrado`, e `404 Organizador não encontrado` no `GET` e no `PUT /organizers/me` se o perfil ainda não foi criado.
+Erros: `400` sem nome ou com WhatsApp inválido, `409 Organizador já cadastrado`, e `404 Organizador não encontrado` no `GET` e no `PUT /organizers/me` se o perfil ainda não foi criado.
 
-`PUT /organizers/me` aceita só `name` (obrigatório se enviado, até 120 caracteres, sem espaços nas pontas) e devolve o perfil completo. `email`, `disabled`, `id` e `createdAt` enviados no corpo são ignorados, então o organizador não consegue trocar o e-mail do perfil nem se reativar. Um corpo sem `name` devolve `400 Informe ao menos um campo para atualizar`.
+`PUT /organizers/me` aceita só `name` (obrigatório se enviado, até 120 caracteres, sem espaços nas pontas) e `whatsapp` (texto em branco limpa) e devolve o perfil completo. `email`, `disabled`, `id` e `createdAt` enviados no corpo são ignorados, então o organizador não consegue trocar o e-mail do perfil nem se reativar. Um corpo sem `name` devolve `400 Informe ao menos um campo para atualizar`.
 
 ### Administrador (protegidas)
 

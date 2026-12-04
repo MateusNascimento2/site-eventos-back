@@ -6,8 +6,8 @@ class CreateOrganizer {
     this.organizerRepository = organizerRepository;
   }
 
-  async execute({ uid, email, name }) {
-    const organizer = new Organizer({ id: uid, name, email });
+  async execute({ uid, email, name, whatsapp }) {
+    const organizer = new Organizer({ id: uid, name, email, whatsapp });
 
     if (await this.organizerRepository.findById(uid)) {
       throw new ConflictError('Organizador já cadastrado');
